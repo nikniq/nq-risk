@@ -1,0 +1,519 @@
+<?php
+
+namespace App\Game;
+
+use Closure;
+
+/**
+ * Pure rules engine. Operates on a plain state array so it can be stored as JSON.
+ *
+ * Turn structure: reinforce → attack (→ occupy after each conquest) → fortify → next player.
+ */
+class Engine
+{
+    public const COLORS = ['#d3b86e', '#c0533f', '#4f86c6', '#6aa84f', '#9b6bc4'];
+
+    public const AI_NAMES = ['General Voss', 'Marshal Iyra', 'Warden Kael', 'Baron Ostrik'];
+
+    public const SYMBOLS = ['infantry', 'cavalry', 'artillery'];
+
+    /** Armies granted for the 1st, 2nd, … set traded in; afterwards +5 each. */
+    public const TRADE_VALUES = [4, 6, 8, 10, 12, 15];
+
+    /** Starting armies per player, keyed by player count. */
+    public const STARTING_ARMIES = [2 => 30, 3 => 25, 4 => 20, 5 => 17];
+
+    public const LOG_LIMIT = 60;
+
+    /** @var Closure(int, int): int */
+    private Closure $rng;
+
+    public function __construct(public array $state, ?Closure $rng = null)
+    {
+        $this->rng = $rng ?? fn (int $min, int $max): int => random_int($min, $max);
+    }
+
+    /** Build a fresh game with territories dealt randomly and starting armies spread out. */
+    public static function newGame(string $humanName, int $opponents, ?Closure $rng = null): self
+    {
+        if ($opponents < 1 || $opponents > 4) {
+            throw new GameRuleException('Choose between 1 and 4 opponents.');
+        }
+
+        $engine = new self([], $rng);
+        $count = $opponents + 1;
+
+        $players = [['name' => $humanName, 'ai' => false, 'color' => self::COLORS[0], 'alive' => true, 'cards' => []]];
+        for ($i = 1; $i < $count; $i++) {
+            $players[] = ['name' => self::AI_NAMES[$i - 1], 'ai' => true, 'color' => self::COLORS[$i], 'alive' => true, 'cards' => []];
+        }
+
+        $ids = $engine->shuffle(Map::ids());
+        $owners = [];
+        $armies = [];
+        foreach ($ids as $i => $id) {
+            $owners[$id] = $i % $count;
+            $armies[$id] = 1;
+        }
+
+        foreach (array_keys($players) as $p) {
+            $owned = array_keys(array_filter($owners, fn ($o) => $o === $p));
+            $extra = self::STARTING_ARMIES[$count] - count($owned);
+            for ($n = 0; $n < $extra; $n++) {
+                $armies[$owned[$engine->roll(0, count($owned) - 1)]]++;
+            }
+        }
+
+        $deck = [];
+        foreach (Map::ids() as $i => $id) {
+            $deck[] = ['territory' => $id, 'symbol' => self::SYMBOLS[$i % 3]];
+        }
+        $deck[] = ['territory' => null, 'symbol' => 'wild'];
+        $deck[] = ['territory' => null, 'symbol' => 'wild'];
+
+        $engine->state = [
+            'players' => $players,
+            'owners' => $owners,
+            'armies' => $armies,
+            'turn' => 0,
+            'round' => 1,
+            'phase' => 'reinforce',
+            'reserve' => 0,
+            'deck' => $engine->shuffle($deck),
+            'discard' => [],
+            'trades' => 0,
+            'conquered' => false,
+            'pending' => null,
+            'last_roll' => null,
+            'winner' => null,
+            'log' => [],
+        ];
+
+        $engine->log('The campaign begins.');
+        $engine->startTurn();
+
+        return $engine;
+    }
+
+    // ---------------------------------------------------------------- queries
+
+    public function current(): int
+    {
+        return $this->state['turn'];
+    }
+
+    public function isOver(): bool
+    {
+        return $this->state['winner'] !== null;
+    }
+
+    public function isHumanTurn(): bool
+    {
+        return ! $this->isOver() && ! $this->state['players'][$this->current()]['ai'];
+    }
+
+    /** @return list<string> */
+    public function territoriesOf(int $player): array
+    {
+        return array_keys(array_filter($this->state['owners'], fn ($o) => $o === $player));
+    }
+
+    public function reinforcementsFor(int $player): int
+    {
+        $owned = $this->territoriesOf($player);
+        $total = max(3, intdiv(count($owned), 3));
+
+        foreach (Map::REGIONS as $key => $region) {
+            if (array_diff(Map::regionTerritories($key), $owned) === []) {
+                $total += $region['bonus'];
+            }
+        }
+
+        return $total;
+    }
+
+    public function tradeValue(): int
+    {
+        $n = $this->state['trades'];
+
+        $last = count(self::TRADE_VALUES) - 1;
+
+        return self::TRADE_VALUES[$n] ?? self::TRADE_VALUES[$last] + 5 * ($n - $last);
+    }
+
+    /** @param list<int> $indexes */
+    public function isValidSet(int $player, array $indexes): bool
+    {
+        $indexes = array_values(array_unique($indexes));
+        $hand = $this->state['players'][$player]['cards'];
+
+        if (count($indexes) !== 3) {
+            return false;
+        }
+
+        $symbols = [];
+        foreach ($indexes as $i) {
+            if (! isset($hand[$i])) {
+                return false;
+            }
+            $symbols[] = $hand[$i]['symbol'];
+        }
+
+        $wilds = count(array_filter($symbols, fn ($s) => $s === 'wild'));
+        $distinct = count(array_unique(array_filter($symbols, fn ($s) => $s !== 'wild')));
+
+        // Any set with a wild is valid; otherwise three of a kind or one of each.
+        return $wilds > 0 || $distinct === 1 || $distinct === 3;
+    }
+
+    /** @return list<int>|null */
+    public function findSet(int $player): ?array
+    {
+        $count = count($this->state['players'][$player]['cards']);
+        for ($a = 0; $a < $count; $a++) {
+            for ($b = $a + 1; $b < $count; $b++) {
+                for ($c = $b + 1; $c < $count; $c++) {
+                    if ($this->isValidSet($player, [$a, $b, $c])) {
+                        return [$a, $b, $c];
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /** Owned territories reachable from $from through a chain of owned territories. */
+    public function connected(string $from): array
+    {
+        $owner = $this->state['owners'][$from];
+        $seen = [$from => true];
+        $queue = [$from];
+        while ($queue) {
+            foreach (Map::neighbors(array_shift($queue)) as $n) {
+                if (! isset($seen[$n]) && $this->state['owners'][$n] === $owner) {
+                    $seen[$n] = true;
+                    $queue[] = $n;
+                }
+            }
+        }
+        unset($seen[$from]);
+
+        return array_keys($seen);
+    }
+
+    // ---------------------------------------------------------------- actions
+
+    public function trade(array $indexes): void
+    {
+        $this->assertPhase('reinforce');
+        $p = $this->current();
+        $indexes = array_map('intval', $indexes);
+
+        if (! $this->isValidSet($p, $indexes)) {
+            throw new GameRuleException('Those cards are not a valid set.');
+        }
+
+        $value = $this->tradeValue();
+        $this->state['trades']++;
+        $hand = $this->state['players'][$p]['cards'];
+        $bonusGiven = false;
+
+        foreach ($indexes as $i) {
+            $card = $hand[$i];
+            // +2 bonus on one traded card's territory if the player owns it.
+            if (! $bonusGiven && $card['territory'] && $this->state['owners'][$card['territory']] === $p) {
+                $this->state['armies'][$card['territory']] += 2;
+                $bonusGiven = true;
+            }
+            $this->state['discard'][] = $card;
+            unset($hand[$i]);
+        }
+
+        $this->state['players'][$p]['cards'] = array_values($hand);
+        $this->state['reserve'] += $value;
+        $this->log("{$this->name($p)} traded cards for {$value} armies.");
+    }
+
+    public function place(string $territory, int $count): void
+    {
+        $this->assertPhase('reinforce');
+        $p = $this->current();
+        $this->assertOwned($territory, $p);
+
+        if (count($this->state['players'][$p]['cards']) >= 5) {
+            throw new GameRuleException('You hold 5 or more cards and must trade a set first.');
+        }
+        if ($count < 1 || $count > $this->state['reserve']) {
+            throw new GameRuleException("You can place between 1 and {$this->state['reserve']} armies.");
+        }
+
+        $this->state['armies'][$territory] += $count;
+        $this->state['reserve'] -= $count;
+        $this->log("{$this->name($p)} placed {$count} on ".Map::TERRITORIES[$territory]['name'].'.');
+
+        if ($this->state['reserve'] === 0) {
+            $this->state['phase'] = 'attack';
+        }
+    }
+
+    /**
+     * Resolve one battle. With $blitz the attack repeats until it conquers or the
+     * attacker is down to one army.
+     */
+    public function attack(string $from, string $to, int $dice = 3, bool $blitz = false): void
+    {
+        $this->assertPhase('attack');
+        $p = $this->current();
+        $this->assertOwned($from, $p);
+
+        if (! Map::exists($to) || $this->state['owners'][$to] === $p) {
+            throw new GameRuleException('Choose an enemy territory to attack.');
+        }
+        if (! Map::adjacent($from, $to)) {
+            throw new GameRuleException('You can only attack an adjacent territory.');
+        }
+        if ($this->state['armies'][$from] < 2) {
+            throw new GameRuleException('You need at least 2 armies to attack.');
+        }
+
+        do {
+            $this->battle($from, $to, $dice);
+        } while ($blitz && $this->state['phase'] === 'attack' && $this->state['owners'][$to] !== $p && $this->state['armies'][$from] >= 2);
+    }
+
+    public function occupy(int $count): void
+    {
+        $this->assertPhase('occupy');
+        ['from' => $from, 'to' => $to, 'min' => $min] = $this->state['pending'];
+        $max = $this->state['armies'][$from] - 1;
+
+        if ($count < $min || $count > $max) {
+            throw new GameRuleException("Move between {$min} and {$max} armies.");
+        }
+
+        $this->state['armies'][$from] -= $count;
+        $this->state['armies'][$to] += $count;
+        $this->state['pending'] = null;
+        $this->state['phase'] = 'attack';
+    }
+
+    public function endAttack(): void
+    {
+        $this->assertPhase('attack');
+        $this->state['phase'] = 'fortify';
+    }
+
+    public function fortify(string $from, string $to, int $count): void
+    {
+        $this->assertPhase('fortify');
+        $p = $this->current();
+        $this->assertOwned($from, $p);
+        $this->assertOwned($to, $p);
+
+        if (! in_array($to, $this->connected($from), true)) {
+            throw new GameRuleException('Territories must be connected through your own lands.');
+        }
+        if ($count < 1 || $count >= $this->state['armies'][$from]) {
+            throw new GameRuleException('At least one army must stay behind.');
+        }
+
+        $this->state['armies'][$from] -= $count;
+        $this->state['armies'][$to] += $count;
+        $this->log("{$this->name($p)} fortified ".Map::TERRITORIES[$to]['name']." with {$count}.");
+        $this->endTurn();
+    }
+
+    public function endTurn(): void
+    {
+        if (! in_array($this->state['phase'], ['attack', 'fortify'], true)) {
+            throw new GameRuleException('Finish placing your reinforcements first.');
+        }
+
+        $p = $this->current();
+        if ($this->state['conquered']) {
+            $this->drawCard($p);
+        }
+
+        $count = count($this->state['players']);
+        do {
+            $p = ($p + 1) % $count;
+            if ($p === 0) {
+                $this->state['round']++;
+            }
+        } while (! $this->state['players'][$p]['alive']);
+
+        $this->state['turn'] = $p;
+        $this->startTurn();
+    }
+
+    /** Let AI players act until it is a human's turn or the game ends. */
+    public function runAi(): void
+    {
+        $guard = 0;
+        while (! $this->isOver() && $this->state['players'][$this->current()]['ai'] && $guard++ < 500) {
+            (new Ai($this))->takeTurn();
+        }
+    }
+
+    // ---------------------------------------------------------------- internals
+
+    private function startTurn(): void
+    {
+        $p = $this->current();
+        $this->state['phase'] = 'reinforce';
+        $this->state['conquered'] = false;
+        $this->state['pending'] = null;
+        $this->state['reserve'] = $this->reinforcementsFor($p);
+        $this->log("{$this->name($p)} receives {$this->state['reserve']} reinforcements.");
+    }
+
+    private function battle(string $from, string $to, int $dice): void
+    {
+        $p = $this->current();
+        $defender = $this->state['owners'][$to];
+        $attackDice = max(1, min(3, $dice, $this->state['armies'][$from] - 1));
+        $defendDice = min(2, $this->state['armies'][$to]);
+
+        $a = $this->rollDice($attackDice);
+        $d = $this->rollDice($defendDice);
+        $lostA = $lostD = 0;
+        for ($i = 0; $i < min(count($a), count($d)); $i++) {
+            $a[$i] > $d[$i] ? $lostD++ : $lostA++;
+        }
+
+        $this->state['armies'][$from] -= $lostA;
+        $this->state['armies'][$to] -= $lostD;
+        $this->state['last_roll'] = ['from' => $from, 'to' => $to, 'attack' => $a, 'defend' => $d, 'lost_attacker' => $lostA, 'lost_defender' => $lostD];
+
+        if ($this->state['armies'][$to] > 0) {
+            return;
+        }
+
+        $this->state['owners'][$to] = $p;
+        $this->state['conquered'] = true;
+        $this->log("{$this->name($p)} conquered ".Map::TERRITORIES[$to]['name']." from {$this->name($defender)}.");
+
+        if ($this->territoriesOf($defender) === []) {
+            $this->eliminate($defender, $p);
+        }
+        if ($this->isOver()) {
+            $this->state['armies'][$to] = $this->state['armies'][$from] - 1;
+            $this->state['armies'][$from] = 1;
+
+            return;
+        }
+
+        $min = $attackDice;
+        $max = $this->state['armies'][$from] - 1;
+        if ($min >= $max) {
+            // No choice to make: move everything allowed.
+            $this->state['armies'][$from] -= $max;
+            $this->state['armies'][$to] = $max;
+        } else {
+            $this->state['phase'] = 'occupy';
+            $this->state['pending'] = ['from' => $from, 'to' => $to, 'min' => $min];
+        }
+
+        // A fresh card haul can push the hand to 5+: trade immediately, then keep fighting.
+        if (count($this->state['players'][$p]['cards']) >= 6 && $this->state['phase'] === 'attack') {
+            $this->forcedTradeMidTurn($p);
+        }
+    }
+
+    private function eliminate(int $loser, int $victor): void
+    {
+        $this->state['players'][$loser]['alive'] = false;
+        $this->log("{$this->name($loser)} has been eliminated by {$this->name($victor)}.");
+        array_push($this->state['players'][$victor]['cards'], ...$this->state['players'][$loser]['cards']);
+        $this->state['players'][$loser]['cards'] = [];
+
+        $alive = array_keys(array_filter($this->state['players'], fn ($pl) => $pl['alive']));
+        if (count($alive) === 1) {
+            $this->state['winner'] = $victor;
+            $this->state['phase'] = 'over';
+            $this->log("{$this->name($victor)} rules the realms!");
+        }
+    }
+
+    private function forcedTradeMidTurn(int $p): void
+    {
+        while (count($this->state['players'][$p]['cards']) >= 5 && ($set = $this->findSet($p))) {
+            $this->state['phase'] = 'reinforce';
+            $this->trade($set);
+            // Place mid-turn armies on the strongest frontline territory.
+            $owned = $this->territoriesOf($p);
+            usort($owned, fn ($x, $y) => $this->state['armies'][$y] <=> $this->state['armies'][$x]);
+            $this->state['armies'][$owned[0]] += $this->state['reserve'];
+            $this->state['reserve'] = 0;
+            $this->state['phase'] = 'attack';
+        }
+    }
+
+    private function drawCard(int $p): void
+    {
+        if ($this->state['deck'] === []) {
+            $this->state['deck'] = $this->shuffle($this->state['discard']);
+            $this->state['discard'] = [];
+        }
+        if ($card = array_shift($this->state['deck'])) {
+            $this->state['players'][$p]['cards'][] = $card;
+        }
+    }
+
+    /** @return list<int> sorted high to low */
+    private function rollDice(int $n): array
+    {
+        $dice = [];
+        for ($i = 0; $i < $n; $i++) {
+            $dice[] = $this->roll(1, 6);
+        }
+        rsort($dice);
+
+        return $dice;
+    }
+
+    private function roll(int $min, int $max): int
+    {
+        return ($this->rng)($min, $max);
+    }
+
+    private function shuffle(array $items): array
+    {
+        $items = array_values($items);
+        for ($i = count($items) - 1; $i > 0; $i--) {
+            $j = $this->roll(0, $i);
+            [$items[$i], $items[$j]] = [$items[$j], $items[$i]];
+        }
+
+        return $items;
+    }
+
+    private function assertPhase(string $phase): void
+    {
+        if ($this->isOver()) {
+            throw new GameRuleException('This campaign is over.');
+        }
+        if ($this->state['phase'] !== $phase) {
+            throw new GameRuleException("That move is not allowed during the {$this->state['phase']} phase.");
+        }
+    }
+
+    private function assertOwned(string $territory, int $player): void
+    {
+        if (! Map::exists($territory) || $this->state['owners'][$territory] !== $player) {
+            throw new GameRuleException('You do not control that territory.');
+        }
+    }
+
+    public function name(int $player): string
+    {
+        return $this->state['players'][$player]['name'];
+    }
+
+    private function log(string $message): void
+    {
+        array_unshift($this->state['log'], ['round' => $this->state['round'] ?? 1, 'text' => $message]);
+        $this->state['log'] = array_slice($this->state['log'], 0, self::LOG_LIMIT);
+    }
+}

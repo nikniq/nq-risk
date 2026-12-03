@@ -1,1 +1,76 @@
-# nq-risk
+# NQ Risk
+
+Laravel foundation for a turn-based, territorial strategy game. The web document root is `public_html/`; application code, configuration, and dependencies must remain outside the web root.
+
+## Requirements
+
+- PHP 8.3+
+- Composer
+- SQLite for local development (or another Laravel-supported database)
+
+## Local setup
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+touch database/database.sqlite
+php artisan migrate
+php artisan serve
+```
+
+Open the URL printed by `artisan serve`. For a web server deployment, point its document root at the repository's `public_html/` directory, not the repository root.
+
+Configure a working mail transport in `.env` to send registration verification emails. For local development, `MAIL_MAILER=log` writes the verification link to `storage/logs/laravel.log`.
+
+## Authentication
+
+- Email and password registration, sign-in, sign-out, and signed email verification are included.
+- Unverified email accounts cannot access the campaign lobby.
+- Google OAuth uses Laravel Socialite. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI`; register that exact callback URL with Google.
+- Nikniq OAuth uses the included generic OAuth 2.0 provider with PKCE. Configure its OAuth client and endpoints in `.env` as shown below. The user-info endpoint must return a JSON object with verified email, a stable subject ID, and a name (or configure the JSON paths).
+- Provider identities are linked by provider subject ID. A provider login is not silently linked to an existing password account by matching email.
+
+```dotenv
+APP_NAME="NQ Risk"
+APP_URL=https://your-game.example
+
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI="${APP_URL}/auth/google/callback"
+
+NIKNIQ_CLIENT_ID=
+NIKNIQ_CLIENT_SECRET=
+NIKNIQ_REDIRECT_URI="${APP_URL}/auth/nikniq/callback"
+NIKNIQ_AUTHORIZATION_URL=
+NIKNIQ_TOKEN_URL=
+NIKNIQ_USER_URL=
+NIKNIQ_SCOPES="openid profile email"
+NIKNIQ_USER_ID_PATH=sub
+NIKNIQ_EMAIL_PATH=email
+NIKNIQ_NAME_PATH=name
+NIKNIQ_EMAIL_VERIFIED_PATH=email_verified
+```
+
+The Nikniq authorization endpoint must support OAuth 2.0 authorization-code flow and PKCE. The token endpoint accepts standard authorization-code form fields and returns JSON; the user endpoint accepts a bearer token. Only configure trusted HTTPS endpoints.
+
+## The game
+
+Single-player campaigns against 1–4 AI commanders on **the Shattered Realms**, an original 24-territory map in five regions.
+
+- **Reinforce:** one army per 3 territories (min 3) plus region bonuses (Borealis 3, Verdan 3, Midland 4, Oriens 2, Austral 2). Trade sets of 3 cards (three of a kind, one of each, or any with a wild) for 4, 6, 8, 10, 12, 15, then +5 armies. Holding 5+ cards forces a trade.
+- **Attack:** up to 3 attacking dice vs up to 2 defending; highest dice compared, defender wins ties. Blitz repeats until conquest or exhaustion. Conquering earns one card per turn; eliminating a player takes their cards.
+- **Fortify:** one move between territories connected through your own lands, which ends the turn.
+
+All rules run server-side in `app/Game/Engine.php` (state stored as JSON on the `games` table); the AI lives in `app/Game/Ai.php` and the map in `app/Game/Map.php`.
+
+## Operations
+
+- `./cx.sh` — local menu: tests, lint, deploy over SSH, what's-live, migrations, caches, health, logs, artisan, maintenance mode. Configure with `CX_REMOTE` (SSH alias, default `nq-risk`), `CX_REMOTE_APP` (default `www/nq-risk`) and `CX_APP_URL`, or a git-ignored `vars.sh`.
+- `./deploy.sh` — run on the server: `git pull --ff-only`, `composer install` when the lockfile changes, migrate, `optimize`, verify. Pass a seeder class to also run it.
+
+## Validation
+
+```bash
+php artisan test
+```

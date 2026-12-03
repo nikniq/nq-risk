@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Game\Engine;
+use App\Game\GameRuleException;
+use App\Game\Map;
+use App\Models\Game;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class GameController extends Controller
+{
+    public function index(Request $request): View
+    {
+        return view('game.index', [
+            'games' => $request->user()->games()->latest('updated_at')->limit(20)->get(),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['opponents' => ['required', 'integer', 'between:1,4']]);
+
+        $engine = Engine::newGame($request->user()->name, (int) $data['opponents']);
+        $engine->runAi();
+
+        $game = $request->user()->games()->make();
+        $game->syncFrom($engine);
+
+        return redirect()->route('games.show', $game);
+    }
+
+    public function show(Request $request, Game $game): View
+    {
+        $this->authorizeGame($request, $game);
+        $engine = $game->engine();
+
+        return view('game.show', [
+            'game' => $game,
+            'engine' => $engine,
+            'state' => $engine->state,
+            'map' => Map::class,
+        ]);
+    }
+
+    public function act(Request $request, Game $game): RedirectResponse
+    {
+        $this->authorizeGame($request, $game);
+        $territory = ['nullable', 'string', Rule::in(Map::ids())];
+
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['place', 'trade', 'attack', 'occupy', 'end_attack', 'fortify', 'end_turn'])],
+            'territory' => $territory,
+            'from' => $territory,
+            'to' => $territory,
+            'count' => ['nullable', 'integer', 'min:1', 'max:1000'],
+            'dice' => ['nullable', 'integer', 'between:1,3'],
+            'blitz' => ['nullable', 'boolean'],
+            'cards' => ['nullable', 'array', 'size:3'],
+            'cards.*' => ['integer', 'min:0'],
+        ]);
+
+        try {
+            DB::transaction(function () use ($game, $data) {
+                $game = Game::query()->lockForUpdate()->findOrFail($game->id);
+                $engine = $game->engine();
+
+                if (! $engine->isHumanTurn()) {
+                    throw new GameRuleException('It is not your turn.');
+                }
+
+                match ($data['action']) {
+                    'place' => $engine->place($data['territory'] ?? '', (int) ($data['count'] ?? 0)),
+                    'trade' => $engine->trade($data['cards'] ?? []),
+                    'attack' => $engine->attack($data['from'] ?? '', $data['to'] ?? '', (int) ($data['dice'] ?? 3), (bool) ($data['blitz'] ?? false)),
+                    'occupy' => $engine->occupy((int) ($data['count'] ?? 0)),
+                    'end_attack' => $engine->endAttack(),
+                    'fortify' => $engine->fortify($data['from'] ?? '', $data['to'] ?? '', (int) ($data['count'] ?? 0)),
+                    'end_turn' => $engine->endTurn(),
+                };
+
+                $engine->runAi();
+                $game->syncFrom($engine);
+            });
+        } catch (GameRuleException $e) {
+            return back()->withErrors(['game' => $e->getMessage()])->withInput();
+        }
+
+        return redirect()->route('games.show', $game);
+    }
+
+    public function destroy(Request $request, Game $game): RedirectResponse
+    {
+        $this->authorizeGame($request, $game);
+        $game->delete();
+
+        return redirect()->route('game')->with('status', 'Campaign abandoned.');
+    }
+
+    private function authorizeGame(Request $request, Game $game): void
+    {
+        abort_unless($game->user_id === $request->user()->id, 404);
+    }
+}
