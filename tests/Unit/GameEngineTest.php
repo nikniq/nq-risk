@@ -199,6 +199,64 @@ class GameEngineTest extends TestCase
         $this->assertNull($owners['south_america']);
     }
 
+    public function test_place_many_is_all_or_nothing(): void
+    {
+        $engine = Engine::newGame('Tester', 2);
+        [$a, $b] = $engine->territoriesOf(0);
+        $reserve = $engine->state['reserve'];
+        $before = $engine->state['armies'];
+
+        try {
+            $engine->placeMany([$a => 1, $engine->territoriesOf(1)[0] => 1]);
+            $this->fail('placing on an enemy territory should fail');
+        } catch (GameRuleException) {
+            $this->assertSame($before, $engine->state['armies']);
+        }
+
+        $this->expectException(GameRuleException::class);
+        $engine->placeMany([$a => $reserve, $b => 1]);
+    }
+
+    public function test_place_many_spreads_the_reserve_and_ends_reinforcement(): void
+    {
+        $engine = Engine::newGame('Tester', 2);
+        [$a, $b] = $engine->territoriesOf(0);
+        $reserve = $engine->state['reserve'];
+        $before = $engine->state['armies'];
+
+        $engine->placeMany([$a => 1, $b => $reserve - 1]);
+
+        $this->assertSame($before[$a] + 1, $engine->state['armies'][$a]);
+        $this->assertSame($before[$b] + $reserve - 1, $engine->state['armies'][$b]);
+        $this->assertSame('attack', $engine->state['phase']);
+    }
+
+    public function test_reinforcement_breakdown_names_held_continents(): void
+    {
+        $engine = $this->duel(attackers: 2, defenders: 1);
+        $breakdown = $engine->reinforcementBreakdown(0);
+
+        $this->assertSame(count(Map::TERRITORIES) - 2, $breakdown['territories']);
+        $this->assertArrayHasKey('Europe', $breakdown['regions']);
+        $this->assertArrayNotHasKey('North America', $breakdown['regions']);
+        $this->assertSame($engine->reinforcementsFor(0), $breakdown['base'] + array_sum($breakdown['regions']));
+    }
+
+    public function test_trade_any_uses_a_valid_set(): void
+    {
+        $engine = Engine::newGame('Tester', 1);
+        $engine->state['players'][0]['cards'] = [
+            ['territory' => null, 'symbol' => 'cavalry'],
+            ['territory' => null, 'symbol' => 'infantry'],
+            ['territory' => null, 'symbol' => 'artillery'],
+        ];
+        $engine->tradeAny();
+        $this->assertSame([], $engine->state['players'][0]['cards']);
+
+        $this->expectException(GameRuleException::class);
+        $engine->tradeAny();
+    }
+
     /** Player 0 holds everything except Western Canada and Pampas, which player 1 holds. */
     private function duel(int $attackers, int $defenders): Engine
     {

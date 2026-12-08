@@ -66,13 +66,15 @@ class GameController extends Controller
         $territory = ['nullable', 'string', Rule::in(Map::ids())];
 
         $data = $request->validate([
-            'action' => ['required', Rule::in(['place', 'trade', 'attack', 'occupy', 'end_attack', 'fortify', 'end_turn'])],
+            'action' => ['required', Rule::in(['place', 'place_many', 'trade', 'trade_auto', 'attack', 'occupy', 'end_attack', 'fortify', 'end_turn'])],
             'territory' => $territory,
             'from' => $territory,
             'to' => $territory,
             'count' => ['nullable', 'integer', 'min:1', 'max:1000'],
             'dice' => ['nullable', 'integer', 'between:1,3'],
             'blitz' => ['nullable', 'boolean'],
+            'placements' => ['nullable', 'array', 'max:'.count(Map::ids())],
+            'placements.*' => ['integer', 'min:0', 'max:1000'],
             'cards' => ['nullable', 'array', 'size:3'],
             'cards.*' => ['integer', 'min:0'],
         ]);
@@ -88,7 +90,9 @@ class GameController extends Controller
 
                 match ($data['action']) {
                     'place' => $engine->place($data['territory'] ?? '', (int) ($data['count'] ?? 0)),
+                    'place_many' => $engine->placeMany($data['placements'] ?? []),
                     'trade' => $engine->trade($data['cards'] ?? []),
+                    'trade_auto' => $engine->tradeAny(),
                     'attack' => $engine->attack($data['from'] ?? '', $data['to'] ?? '', (int) ($data['dice'] ?? 3), (bool) ($data['blitz'] ?? false)),
                     'occupy' => $engine->occupy((int) ($data['count'] ?? 0)),
                     'end_attack' => $engine->endAttack(),
@@ -103,7 +107,11 @@ class GameController extends Controller
             return back()->withErrors(['game' => $e->getMessage()])->withInput();
         }
 
-        return redirect()->route('games.show', $game);
+        // Keep the player's source/target selected so repeated attacks are one click.
+        return redirect()->route('games.show', $game)->with('selection', [
+            'from' => $data['from'] ?? null,
+            'to' => $data['to'] ?? null,
+        ]);
     }
 
     public function destroy(Request $request, Game $game): RedirectResponse
@@ -127,6 +135,11 @@ class GameController extends Controller
             'owners' => $engine->state['owners'],
             'adjacency' => Map::adjacency(),
             'connected' => $connected,
+            'armies' => $engine->state['armies'],
+            'reserve' => $engine->state['reserve'],
+            'names' => array_map(fn ($t) => $t['name'], Map::TERRITORIES),
+            'lastBattle' => $engine->state['last_roll'] ? [$engine->state['last_roll']['from'], $engine->state['last_roll']['to']] : null,
+            'selection' => session('selection'),
         ];
     }
 

@@ -20,6 +20,14 @@
     .map .node.target circle:first-child { stroke: #fff8; stroke-width: 3; stroke-dasharray: 3 3; }
     .away { border-color: #d3b86e55; }
     .away ul { margin: 0; padding-left: 18px; font-size: 13px; color: #d6d7ce; max-height: 180px; overflow: auto; }
+    .js .no-js, .js-only { display: none; } .js .js-only { display: block; }
+    .queue { margin: 8px 0; padding-left: 18px; font-size: 14px; }
+    .quick .button { min-height: 32px; font-size: 13px; margin-top: 6px; }
+    .odds { margin: 8px 0 2px; font-size: 14px; color: #d6d7ce; min-height: 20px; }
+    .odds b { color: #f1d991; }
+    .map .badge { font-size: 20px; font-weight: 800; fill: #f1d991; paint-order: stroke; stroke: #0b1826; stroke-width: 5px; pointer-events: none; }
+    .map .node.battle circle:nth-child(2) { stroke: #ff6b57 !important; stroke-width: 6; animation: pulse 1.2s ease-in-out 3; }
+    @keyframes pulse { 50% { stroke-opacity: .2; } }
     .region-row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
     .map text { pointer-events: none; font-family: inherit; }
     .map .count { font-weight: 800; font-size: 24px; fill: #111; text-anchor: middle; dominant-baseline: central; }
@@ -100,7 +108,15 @@
                 </g>
             @endforeach
         </svg>
-        <p class="small">Click one of your territories to select it as the source, then click a target. Selections fill the forms on the right.</p>
+        <p class="small">
+            @switch($myTurn ? $phase : 'wait')
+                @case('reinforce') Click your territories to queue armies — Shift+click places everything left, Alt+click removes one. Then confirm. @break
+                @case('attack') Click your territory, then a highlighted neighbour. Check the odds, then Attack once or Blitz. @break
+                @case('occupy') Choose how many armies march into the conquered territory. @break
+                @case('fortify') Click a territory to move from, then a highlighted connected territory. @break
+                @default Waiting for the campaign to continue.
+            @endswitch
+        </p>
     </div>
 
     <aside>
@@ -117,8 +133,22 @@
                 <h3>Your turn · {{ ucfirst($phase) }}</h3>
 
                 @if ($phase === 'reinforce')
-                    <p class="small" style="margin:0">Armies to place: <b>{{ $state['reserve'] }}</b></p>
-                    <form method="POST" action="{{ route('games.act', $game) }}">
+                    @php $bd = $engine->reinforcementBreakdown($me); @endphp
+                    <p class="small" style="margin:0">Armies to place: <b id="reserve-left">{{ $state['reserve'] }}</b></p>
+                    <p class="small" style="margin:4px 0 8px">{{ $bd['territories'] }} territories → {{ $bd['base'] }}@foreach ($bd['regions'] as $region => $bonus) · {{ $region }} +{{ $bonus }}@endforeach</p>
+                    @if (count($hand) >= 5)<div class="errors" style="margin-bottom:8px">You hold {{ count($hand) }} cards — trade a set before placing.</div>@endif
+                    <div id="queue" class="js-only">
+                        <p class="small" style="margin:0">Click your territories to add armies (Shift+click: all remaining, Alt+click: remove one).</p>
+                        <ul id="queue-list" class="queue"></ul>
+                        <form method="POST" action="{{ route('games.act', $game) }}" id="queue-form">
+                            @csrf <input type="hidden" name="action" value="place_many">
+                            <div class="row">
+                                <button class="button primary" type="submit" id="queue-confirm" disabled>Confirm placement</button>
+                                <button class="button" type="button" id="queue-reset" style="max-width:90px">Reset</button>
+                            </div>
+                        </form>
+                    </div>
+                    <form method="POST" action="{{ route('games.act', $game) }}" class="no-js">
                         @csrf <input type="hidden" name="action" value="place">
                         <div class="row">
                             <select name="territory" class="select" data-pick="from">
@@ -141,11 +171,12 @@
                                 @foreach ($map::ids() as $id) @if ($state['owners'][$id] !== $me)<option value="{{ $id }}">{{ $name($id) }} ({{ $state['armies'][$id] }})</option>@endif @endforeach
                             </select>
                         </div>
+                        <select name="dice" class="select"><option value="3">Roll 3 dice</option><option value="2">Roll 2 dice</option><option value="1">Roll 1 die</option></select>
+                        <div id="odds" class="odds"></div>
                         <div class="row">
-                            <select name="dice" class="select"><option value="3">3 dice</option><option value="2">2 dice</option><option value="1">1 die</option></select>
-                            <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" name="blitz" value="1" style="width:auto"> Blitz</label>
+                            <button class="button primary" type="submit" name="blitz" value="0">Attack once</button>
+                            <button class="button primary" type="submit" name="blitz" value="1">Blitz</button>
                         </div>
-                        <button class="button primary" type="submit">Attack</button>
                     </form>
                     <form method="POST" action="{{ route('games.act', $game) }}">
                         @csrf <input type="hidden" name="action" value="end_attack">
@@ -157,6 +188,7 @@
                     <form method="POST" action="{{ route('games.act', $game) }}">
                         @csrf <input type="hidden" name="action" value="occupy">
                         <input type="number" name="count" min="{{ $pending['min'] }}" max="{{ $max }}" value="{{ $max }}">
+                        <div class="row quick"><button type="button" class="button" data-set="min">Min {{ $pending['min'] }}</button><button type="button" class="button" data-set="half">Half</button><button type="button" class="button" data-set="max">All {{ $max }}</button></div>
                         <button class="button primary" type="submit">Move in</button>
                     </form>
                 @elseif ($phase === 'fortify')
@@ -172,7 +204,8 @@
                                 @foreach ($mine as $id)<option value="{{ $id }}">{{ $name($id) }} ({{ $state['armies'][$id] }})</option>@endforeach
                             </select>
                         </div>
-                        <input type="number" name="count" min="1" value="1">
+                        <input type="number" name="count" min="1" value="1" id="fortify-count">
+                        <div class="row quick"><button type="button" class="button" data-set="min">1</button><button type="button" class="button" data-set="half">Half</button><button type="button" class="button" data-set="max">Max</button></div>
                         <button class="button primary" type="submit">Fortify &amp; end turn</button>
                     </form>
                 @endif
@@ -227,8 +260,14 @@
                     @foreach ($hand as $i => $card)
                         <label><input type="checkbox" name="cards[]" value="{{ $i }}"> {{ ucfirst($card['symbol']) }}{{ $card['territory'] ? ' · '.$name($card['territory']) : '' }}</label>
                     @endforeach
-                    @if ($myTurn && $phase === 'reinforce')<button class="button" type="submit">Trade 3 cards</button>@endif
+                    @if ($myTurn && $phase === 'reinforce')<button class="button" type="submit">Trade selected</button>@endif
                 </form>
+                @if ($myTurn && $phase === 'reinforce' && $engine->findSet($me) !== null)
+                    <form method="POST" action="{{ route('games.act', $game) }}">
+                        @csrf <input type="hidden" name="action" value="trade_auto">
+                        <button class="button primary" type="submit" style="width:100%;margin-top:6px">Trade best set (+{{ $engine->tradeValue() }})</button>
+                    </form>
+                @endif
             @endif
         </div>
 
@@ -247,9 +286,11 @@
 </div>
 
 <script>
+    document.documentElement.classList.add('js');
     window.board = @json($board);
     (() => {
-        const { phase, owners, adjacency, connected } = window.board;
+        const { phase, owners, adjacency, connected, armies, reserve, names, lastBattle, selection } = window.board;
+        lastBattle?.forEach(id => document.querySelector(`.node[data-id="${id}"]`)?.classList.add('battle'));
         const map = document.getElementById('map');
         const fromSelect = document.querySelector('select[data-pick="from"]');
         const toSelect = document.querySelector('select[data-pick="to"]');
@@ -284,9 +325,11 @@
             });
             if (toSelect.selectedOptions[0]?.disabled || !toSelect.value) toSelect.value = firstValid ?? '';
             mark('sel-to', toSelect.value);
-            toSelect.closest('form').querySelector('button[type=submit]').disabled = firstValid === null;
+            setSubmit(firstValid !== null);
             return true;
         };
+
+        const setSubmit = enabled => toSelect?.closest('form').querySelectorAll('button[type=submit]').forEach(b => { b.disabled = !enabled; });
 
         const setTo = id => {
             const option = toSelect && [...toSelect.options].find(o => o.value === id && !o.disabled);
@@ -296,24 +339,110 @@
             return true;
         };
 
+        // ---- Reinforce: queue placements by clicking, confirm once.
+        const queue = {};
+        const queued = () => Object.values(queue).reduce((a, b) => a + b, 0);
+        const renderQueue = () => {
+            const list = document.getElementById('queue-list');
+            if (!list) return;
+            list.innerHTML = '';
+            document.querySelectorAll('.map .badge').forEach(b => b.remove());
+            const form = document.getElementById('queue-form');
+            form.querySelectorAll('input[name^="placements"]').forEach(i => i.remove());
+            Object.entries(queue).forEach(([id, n]) => {
+                const li = document.createElement('li');
+                li.textContent = `${names[id]} +${n}`;
+                list.appendChild(li);
+                const input = Object.assign(document.createElement('input'), { type: 'hidden', name: `placements[${id}]`, value: n });
+                form.appendChild(input);
+                const c = node(id).querySelector('circle');
+                const badge = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+                badge.setAttribute('class', 'badge');
+                badge.setAttribute('x', +c.getAttribute('cx') + 30);
+                badge.setAttribute('y', +c.getAttribute('cy') - 22);
+                badge.textContent = `+${n}`;
+                map.appendChild(badge);
+            });
+            document.getElementById('reserve-left').textContent = reserve - queued();
+            document.getElementById('queue-confirm').disabled = queued() === 0;
+        };
+        const enqueue = (id, e) => {
+            if (owners[id] !== 0) return;
+            if (e.altKey) { if (queue[id] && --queue[id] === 0) delete queue[id]; }
+            else {
+                const add = e.shiftKey ? reserve - queued() : Math.min(1, reserve - queued());
+                if (add > 0) queue[id] = (queue[id] || 0) + add;
+            }
+            renderQueue();
+        };
+        document.getElementById('queue-reset')?.addEventListener('click', () => { Object.keys(queue).forEach(k => delete queue[k]); renderQueue(); });
+
+        // ---- Attack odds: exact probability that a blitz takes the target.
+        const ROLL = { // [attacker dice][defender dice] => list of [attLoss, defLoss, p]
+            '3,2': [[0, 2, 2890 / 7776], [1, 1, 2611 / 7776], [2, 0, 2275 / 7776]],
+            '3,1': [[0, 1, 855 / 1296], [1, 0, 441 / 1296]],
+            '2,2': [[0, 2, 295 / 1296], [1, 1, 420 / 1296], [2, 0, 581 / 1296]],
+            '2,1': [[0, 1, 125 / 216], [1, 0, 91 / 216]],
+            '1,2': [[0, 1, 55 / 216], [1, 0, 161 / 216]],
+            '1,1': [[0, 1, 15 / 36], [1, 0, 21 / 36]],
+        };
+        const memo = new Map();
+        const win = (a, d) => { // a = attacking armies (excl. the one left behind)
+            if (d <= 0) return 1;
+            if (a <= 0) return 0;
+            const key = a * 1000 + d;
+            if (memo.has(key)) return memo.get(key);
+            const p = ROLL[`${Math.min(3, a)},${Math.min(2, d)}`].reduce((s, [la, ld, q]) => s + q * win(a - la, d - ld), 0);
+            memo.set(key, p);
+            return p;
+        };
+        const showOdds = () => {
+            const el = document.getElementById('odds');
+            if (!el || phase !== 'attack') return;
+            const from = fromSelect?.value, to = toSelect?.value;
+            if (!from || !to) { el.textContent = ''; return; }
+            const a = armies[from] - 1, d = armies[to];
+            el.innerHTML = a > 200 ? '' : `${a} vs ${d} — blitz wins <b>${Math.round(win(a, d) * 100)}%</b>`;
+        };
+
+        // ---- Quick amount buttons for occupy/fortify.
+        document.querySelectorAll('.quick [data-set]').forEach(btn => btn.addEventListener('click', () => {
+            const input = btn.closest('form').querySelector('input[name="count"]');
+            const min = +input.min || 1, max = +input.max || min;
+            input.value = { min, max, half: Math.max(min, Math.ceil(max / 2)) }[btn.dataset.set];
+        }));
+        const syncFortifyMax = () => {
+            const input = document.getElementById('fortify-count');
+            if (input && fromSelect?.value) { input.max = armies[fromSelect.value] - 1; input.value = input.max; }
+        };
+
         document.querySelectorAll('.node').forEach(n => {
-            const choose = () => {
+            const choose = (e) => {
+                if (phase === 'reinforce' && document.getElementById('queue-list')) { enqueue(n.dataset.id, e); return; }
                 const id = n.dataset.id;
                 // A legal target wins; otherwise an own territory becomes the new source.
-                if (fromSelect && fromSelect.value !== id && setTo(id)) return;
-                setFrom(id);
+                if (!(fromSelect && fromSelect.value !== id && setTo(id))) setFrom(id);
+                showOdds();
+                syncFortifyMax();
             };
             n.addEventListener('click', choose);
-            n.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+            n.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(e); } });
         });
-        fromSelect?.addEventListener('change', () => setFrom(fromSelect.value));
-        toSelect?.addEventListener('change', () => mark('sel-to', toSelect.value));
+        fromSelect?.addEventListener('change', () => { setFrom(fromSelect.value); showOdds(); syncFortifyMax(); });
+        toSelect?.addEventListener('change', () => { mark('sel-to', toSelect.value); showOdds(); });
         if (fromSelect && toSelect) {
             [...fromSelect.options].forEach(o => { o.hidden = o.disabled = targetsFor(o.value).length === 0; });
             fromSelect.value = [...fromSelect.options].find(o => !o.disabled)?.value ?? '';
         }
         if (fromSelect?.value) setFrom(fromSelect.value);
-        else if (toSelect) toSelect.closest('form').querySelector('button[type=submit]').disabled = true;
+        else if (toSelect) setSubmit(false);
+        // Restore the previous selection so repeated attacks are one click.
+        if (selection?.from && fromSelect && [...fromSelect.options].some(o => o.value === selection.from && !o.disabled)) {
+            setFrom(selection.from);
+            if (selection.to) setTo(selection.to);
+        }
+        showOdds();
+        syncFortifyMax();
     })();
 </script>
 @endsection

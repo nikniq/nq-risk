@@ -129,16 +129,24 @@ class Engine
 
     public function reinforcementsFor(int $player): int
     {
+        $breakdown = $this->reinforcementBreakdown($player);
+
+        return $breakdown['base'] + array_sum($breakdown['regions']);
+    }
+
+    /** @return array{territories: int, base: int, regions: array<string, int>} */
+    public function reinforcementBreakdown(int $player): array
+    {
         $owned = $this->territoriesOf($player);
-        $total = max(3, intdiv(count($owned), 3));
+        $regions = [];
 
         foreach (Map::REGIONS as $key => $region) {
             if (array_diff(Map::regionTerritories($key), $owned) === []) {
-                $total += $region['bonus'];
+                $regions[$region['name']] = $region['bonus'];
             }
         }
 
-        return $total;
+        return ['territories' => count($owned), 'base' => max(3, intdiv(count($owned), 3)), 'regions' => $regions];
     }
 
     public function tradeValue(): int
@@ -267,6 +275,42 @@ class Engine
         $this->state['players'][$p]['cards'] = array_values($hand);
         $this->state['reserve'] += $value;
         $this->log("{$this->name($p)} traded cards for {$value} armies.");
+    }
+
+    /** Trade the first valid set in the current player's hand. */
+    public function tradeAny(): void
+    {
+        $set = $this->findSet($this->current());
+        if ($set === null) {
+            throw new GameRuleException('You have no tradable set.');
+        }
+        $this->trade($set);
+    }
+
+    /**
+     * Place several stacks at once, all-or-nothing.
+     *
+     * @param  array<string, int>  $placements  territory => armies
+     */
+    public function placeMany(array $placements): void
+    {
+        $this->assertPhase('reinforce');
+        $placements = array_filter(array_map('intval', $placements), fn ($n) => $n !== 0);
+        $total = array_sum($placements);
+
+        if ($placements === [] || min($placements) < 1) {
+            throw new GameRuleException('Choose where to place your armies.');
+        }
+        if ($total > $this->state['reserve']) {
+            throw new GameRuleException("You only have {$this->state['reserve']} armies to place.");
+        }
+        foreach (array_keys($placements) as $territory) {
+            $this->assertOwned((string) $territory, $this->current());
+        }
+
+        foreach ($placements as $territory => $count) {
+            $this->place((string) $territory, $count);
+        }
     }
 
     public function place(string $territory, int $count): void

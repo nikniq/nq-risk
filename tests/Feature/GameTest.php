@@ -123,6 +123,23 @@ class GameTest extends TestCase
         $this->assertGreaterThan(1, $game->state['round']);
     }
 
+    public function test_batch_placement_and_selection_is_remembered(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/games', ['opponents' => 1]);
+        $game = Game::firstOrFail();
+        [$a, $b] = array_keys(array_filter($game->state['owners'], fn ($o) => $o === 0));
+        $reserve = $game->state['reserve'];
+
+        $this->post("/games/{$game->id}/act", ['action' => 'place_many', 'placements' => [$a => 1, $b => $reserve - 1]])
+            ->assertRedirect("/games/{$game->id}");
+        $this->assertSame('attack', $game->fresh()->state['phase']);
+
+        $this->post("/games/{$game->id}/act", ['action' => 'attack', 'from' => $a, 'to' => $a]) // illegal, but shape is valid
+            ->assertSessionHasErrors('game');
+        $this->get("/games/{$game->id}")->assertOk()->assertSee('Attack once')->assertSee('Blitz');
+    }
+
     public function test_illegal_moves_are_rejected_with_an_error(): void
     {
         $user = User::factory()->create();
