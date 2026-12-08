@@ -175,14 +175,40 @@ class GameTest extends TestCase
         $this->post('/games', ['opponents' => 1, 'difficulty' => 'nightmare'])->assertSessionHasErrors('difficulty');
     }
 
-    public function test_campaigns_on_the_old_map_are_retired_not_broken(): void
+    public function test_players_can_choose_a_map(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->get('/game')->assertSee('Frontier')->assertSee('Shattered Realms')->assertSee('World');
+
+        $this->post('/games', ['opponents' => 1, 'map' => 'frontier'])->assertRedirect();
+        $game = Game::firstOrFail();
+        $this->assertSame('frontier', $game->state['map']);
+        $this->assertCount(18, $game->state['owners']);
+        $this->get("/games/{$game->id}")->assertOk()->assertSee('Frontier')->assertSee('Stormwatch');
+
+        $this->post('/games', ['opponents' => 1, 'map' => 'atlantis'])->assertSessionHasErrors('map');
+    }
+
+    public function test_campaigns_from_before_map_choice_play_on_the_realms_map(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/games', ['opponents' => 1, 'map' => 'realms']);
+        $game = Game::firstOrFail();
+        $state = $game->state;
+        unset($state['map'], $state['seq'], $state['mark'], $state['difficulty']);
+        $game->update(['state' => $state]);
+
+        $this->get("/games/{$game->id}")->assertOk()->assertSee('Shattered Realms');
+        $this->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => array_search(0, $state['owners'], true), 'count' => 1])
+            ->assertSessionHasNoErrors();
+    }
+
+    public function test_campaigns_on_a_removed_map_are_retired_not_broken(): void
     {
         $user = User::factory()->create();
         $this->actingAs($user)->post('/games', ['opponents' => 1]);
         $game = Game::firstOrFail();
-        $state = $game->state;
-        unset($state['map']);
-        $game->update(['state' => $state]);
+        $game->update(['state' => ['map' => 'atlantis'] + $game->state]);
 
         $this->get("/games/{$game->id}")->assertRedirect('/game')->assertSessionHasErrors('game');
         $this->post("/games/{$game->id}/act", ['action' => 'end_turn'])->assertStatus(410);

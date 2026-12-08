@@ -20,6 +20,7 @@ class GameController extends Controller
     {
         return view('game.index', [
             'games' => $this->ownedGames($request)->latest('updated_at')->limit(20)->get(),
+            'maps' => Map::all(),
         ]);
     }
 
@@ -28,10 +29,11 @@ class GameController extends Controller
         $data = $request->validate([
             'opponents' => ['required', 'integer', 'between:1,4'],
             'difficulty' => ['nullable', Rule::in(Engine::DIFFICULTIES)],
+            'map' => ['nullable', Rule::in(Map::available())],
         ]);
 
         $user = $request->user();
-        $engine = Engine::newGame($user?->name ?? 'You', (int) $data['opponents'], difficulty: $data['difficulty'] ?? 'normal');
+        $engine = Engine::newGame($user?->name ?? 'You', (int) $data['opponents'], difficulty: $data['difficulty'] ?? 'normal', map: $data['map'] ?? Map::DEFAULT);
         $engine->runAi();
 
         $game = new Game($user
@@ -54,7 +56,7 @@ class GameController extends Controller
             'game' => $game,
             'engine' => $engine,
             'state' => $engine->state,
-            'map' => Map::class,
+            'map' => $engine->map,
             'board' => $this->boardData($engine),
         ]);
     }
@@ -63,7 +65,8 @@ class GameController extends Controller
     {
         $this->authorizeGame($request, $game);
         abort_if($game->isLegacy(), 410);
-        $territory = ['nullable', 'string', Rule::in(Map::ids())];
+        $ids = $game->engine()->map->ids();
+        $territory = ['nullable', 'string', Rule::in($ids)];
 
         $data = $request->validate([
             'action' => ['required', Rule::in(['place', 'place_many', 'trade', 'trade_auto', 'attack', 'occupy', 'end_attack', 'fortify', 'end_turn'])],
@@ -73,7 +76,7 @@ class GameController extends Controller
             'count' => ['nullable', 'integer', 'min:1', 'max:1000'],
             'dice' => ['nullable', 'integer', 'between:1,3'],
             'blitz' => ['nullable', 'boolean'],
-            'placements' => ['nullable', 'array', 'max:'.count(Map::ids())],
+            'placements' => ['nullable', 'array', 'max:'.count($ids)],
             'placements.*' => ['integer', 'min:0', 'max:1000'],
             'cards' => ['nullable', 'array', 'size:3'],
             'cards.*' => ['integer', 'min:0'],
@@ -133,11 +136,11 @@ class GameController extends Controller
         return [
             'phase' => $engine->state['phase'],
             'owners' => $engine->state['owners'],
-            'adjacency' => Map::adjacency(),
+            'adjacency' => $engine->map->adjacency(),
             'connected' => $connected,
             'armies' => $engine->state['armies'],
             'reserve' => $engine->state['reserve'],
-            'names' => array_map(fn ($t) => $t['name'], Map::TERRITORIES),
+            'names' => array_map(fn ($t) => $t['name'], $engine->map->territories),
             'lastBattle' => $engine->state['last_roll'] ? [$engine->state['last_roll']['from'], $engine->state['last_roll']['to']] : null,
             'selection' => session('selection'),
         ];

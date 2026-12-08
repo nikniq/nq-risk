@@ -8,6 +8,7 @@
     .game { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
     .map { width: 100%; height: auto; border: 1px solid #ffffff1c; border-radius: 14px; background: radial-gradient(ellipse at 50% 40%, #16304a, #0b1826 75%); }
     .map .land { fill: #2a3b2e; stroke: #4c6650; stroke-width: 2; stroke-linejoin: round; }
+    .map .land.island { stroke: #2a3b2e; stroke-width: 150; }
     .map .grid { stroke: #ffffff0d; stroke-width: 1; }
     .map line.border { stroke: #f0eee355; stroke-width: 2.5; }
     .map line.sea { stroke: #9cc3e855; stroke-width: 2.5; stroke-dasharray: 8 7; }
@@ -58,11 +59,11 @@
     $phase = $state['phase'];
     $myTurn = $engine->isHumanTurn();
     $mine = $engine->territoriesOf($me);
-    $name = fn ($id) => $map::TERRITORIES[$id]['name'];
+    $name = fn ($id) => $map->territories[$id]['name'];
     $hand = $state['players'][$me]['cards'];
 @endphp
 
-<div class="eyebrow">Campaign #{{ $game->id }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}</div>
+<div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}</div>
 
 @if ($state['winner'] !== null)
     <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }}" style="margin: 12px 0">
@@ -77,32 +78,35 @@
 
 <div class="game">
     <div>
-        <svg class="map" id="map" viewBox="0 0 {{ $map::WIDTH }} {{ $map::HEIGHT }}" role="img" aria-label="World campaign map">
-            @for ($gx = 0; $gx <= $map::WIDTH; $gx += 168)<line class="grid" x1="{{ $gx }}" y1="0" x2="{{ $gx }}" y2="{{ $map::HEIGHT }}" />@endfor
-            @for ($gy = 22; $gy <= $map::HEIGHT; $gy += 168)<line class="grid" x1="0" y1="{{ $gy }}" x2="{{ $map::WIDTH }}" y2="{{ $gy }}" />@endfor
-            @foreach ($map::LANDMASSES as $points)<polygon class="land" points="{{ $points }}" />@endforeach
-            @foreach ($map::BORDERS as [$a, $b])
+        <svg class="map" id="map" viewBox="0 0 {{ $map->width }} {{ $map->height }}" role="img" aria-label="{{ $map->name }} campaign map">
+            @for ($gx = 0; $gx <= $map->width; $gx += 168)<line class="grid" x1="{{ $gx }}" y1="0" x2="{{ $gx }}" y2="{{ $map->height }}" />@endfor
+            @for ($gy = 22; $gy <= $map->height; $gy += 168)<line class="grid" x1="0" y1="{{ $gy }}" x2="{{ $map->width }}" y2="{{ $gy }}" />@endfor
+            @foreach ($map->landShapes() as $shape)
+                <polygon class="land {{ $shape['region'] ? 'island' : '' }}" points="{{ $shape['points'] }}" />
+            @endforeach
+            @foreach ($map->borders as [$a, $b])
                 @php
-                    [$ta, $tb] = [$map::TERRITORIES[$a], $map::TERRITORIES[$b]];
+                    [$ta, $tb] = [$map->territories[$a], $map->territories[$b]];
                     $sea = $ta['region'] !== $tb['region'];
                 @endphp
-                @if (abs($ta['x'] - $tb['x']) > $map::WIDTH / 2)
+                @if (abs($ta['x'] - $tb['x']) > $map->width / 2)
                     {{-- Route across the date line: leave one edge, re-enter on the other. --}}
                     @php [$w, $e] = $ta['x'] < $tb['x'] ? [$ta, $tb] : [$tb, $ta]; $my = ($w['y'] + $e['y']) / 2; @endphp
                     <line class="sea" x1="{{ $w['x'] }}" y1="{{ $w['y'] }}" x2="0" y2="{{ $my }}" />
-                    <line class="sea" x1="{{ $e['x'] }}" y1="{{ $e['y'] }}" x2="{{ $map::WIDTH }}" y2="{{ $my }}" />
+                    <line class="sea" x1="{{ $e['x'] }}" y1="{{ $e['y'] }}" x2="{{ $map->width }}" y2="{{ $my }}" />
                 @else
                     <line class="{{ $sea ? 'sea' : 'border' }}" x1="{{ $ta['x'] }}" y1="{{ $ta['y'] }}" x2="{{ $tb['x'] }}" y2="{{ $tb['y'] }}" />
                 @endif
             @endforeach
-            @foreach ($map::REGIONS as $key => $region)
-                <text class="region" x="{{ $region['lx'] }}" y="{{ $region['ly'] }}" fill="{{ $region['color'] }}" text-anchor="middle">{{ $region['name'] }} +{{ $region['bonus'] }}</text>
+            @foreach ($map->regions as $key => $region)
+                @php [$lx, $ly] = $map->regionLabel($key); @endphp
+                <text class="region" x="{{ $lx }}" y="{{ $ly }}" fill="{{ $region['color'] }}" text-anchor="middle">{{ $region['name'] }} +{{ $region['bonus'] }}</text>
             @endforeach
-            @foreach ($map::TERRITORIES as $id => $t)
+            @foreach ($map->territories as $id => $t)
                 @php $owner = $state['owners'][$id]; @endphp
                 <g class="node" data-id="{{ $id }}" data-owner="{{ $owner }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $state['armies'][$id] }} armies">
                     <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="26" fill="{{ $state['players'][$owner]['color'] }}" />
-                    <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="31" fill="none" stroke="{{ $map::REGIONS[$t['region']]['color'] }}" stroke-width="4" style="stroke-dasharray:none" />
+                    <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="31" fill="none" stroke="{{ $map->regions[$t['region']]['color'] }}" stroke-width="4" style="stroke-dasharray:none" />
                     <text class="count" x="{{ $t['x'] }}" y="{{ $t['y'] }}">{{ $state['armies'][$id] }}</text>
                     <text class="label" x="{{ $t['x'] }}" y="{{ $t['y'] + 52 }}">{{ $t['name'] }}</text>
                 </g>
@@ -168,7 +172,7 @@
                         </div>
                         <div class="field"><label>Target</label>
                             <select name="to" class="select" data-pick="to">
-                                @foreach ($map::ids() as $id) @if ($state['owners'][$id] !== $me)<option value="{{ $id }}">{{ $name($id) }} ({{ $state['armies'][$id] }})</option>@endif @endforeach
+                                @foreach ($map->ids() as $id) @if ($state['owners'][$id] !== $me)<option value="{{ $id }}">{{ $name($id) }} ({{ $state['armies'][$id] }})</option>@endif @endforeach
                             </select>
                         </div>
                         <select name="dice" class="select"><option value="3">Roll 3 dice</option><option value="2">Roll 2 dice</option><option value="1">Roll 1 die</option></select>
@@ -244,7 +248,7 @@
             <h3>Regions</h3>
             @foreach ($engine->regionOwners() as $key => $holder)
                 <div class="region-row">
-                    <span style="color: {{ $map::REGIONS[$key]['color'] }}">{{ $map::REGIONS[$key]['name'] }} (+{{ $map::REGIONS[$key]['bonus'] }})</span>
+                    <span style="color: {{ $map->regions[$key]['color'] }}">{{ $map->regions[$key]['name'] }} (+{{ $map->regions[$key]['bonus'] }})</span>
                     <span class="small">{{ $holder === null ? 'contested' : $engine->name($holder) }}</span>
                 </div>
             @endforeach

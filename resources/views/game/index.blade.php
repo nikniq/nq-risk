@@ -5,7 +5,7 @@
 @section('content')
 <div class="eyebrow">Command center</div>
 <h1>Welcome, {{ auth()->user()?->name ?? 'Commander' }}.</h1>
-<p>Conquer all 36 territories of the world. Hold a whole region at the start of your turn for bonus armies.</p>
+<p>Pick a map and conquer every territory. Hold a whole region at the start of your turn for bonus armies.</p>
 
 @guest
     <div class="status" style="margin-bottom: 14px">You're playing as a guest. Your campaigns live in this browser session — <a href="{{ route('register') }}">create an account</a> or <a href="{{ route('login') }}">sign in</a> to keep them.</div>
@@ -18,6 +18,15 @@
         <strong>New campaign</strong>
         <form method="POST" action="{{ route('games.store') }}">
             @csrf
+            <div class="field">
+                <label for="map">Map</label>
+                <select id="map" name="map" class="select">
+                    @foreach ($maps as $id => $m)
+                        <option value="{{ $id }}" @selected($loop->first)>{{ $m->name }} — {{ count($m->territories) }} territories</option>
+                    @endforeach
+                </select>
+                <span class="small" id="map-description">{{ reset($maps)->description }}</span>
+            </div>
             <div class="field">
                 <label for="opponents">AI opponents</label>
                 <select id="opponents" name="opponents" class="select">
@@ -50,7 +59,7 @@
                     @continue
                 @endif
                 <a href="{{ route('games.show', $g) }}">Campaign #{{ $g->id }}</a>
-                <span class="small">{{ ucfirst($g->status) }} · {{ ucfirst($g->state['difficulty'] ?? 'normal') }} · round {{ $g->state['round'] }} · {{ count($g->state['players']) }} players · {{ $g->updated_at->diffForHumans() }}</span>
+                <span class="small">{{ ucfirst($g->status) }} · {{ App\Game\Map::get($g->state['map'] ?? App\Game\Map::LEGACY)->name }} · {{ ucfirst($g->state['difficulty'] ?? 'normal') }} · round {{ $g->state['round'] }} · {{ count($g->state['players']) }} players · {{ $g->updated_at->diffForHumans() }}</span>
             </div>
         @empty
             <span class="small">No campaigns yet. Start one to deploy your armies.</span>
@@ -66,4 +75,11 @@
         <b>Fortify:</b> make one move between connected territories to end your turn. Conquer at least one territory in a turn to earn a card.
     </p>
 </section>
+<script>
+    (() => {
+        const descriptions = @json(array_map(fn ($m) => $m->description, $maps));
+        const select = document.getElementById('map');
+        select?.addEventListener('change', () => { document.getElementById('map-description').textContent = descriptions[select.value]; });
+    })();
+</script>
 @endsection

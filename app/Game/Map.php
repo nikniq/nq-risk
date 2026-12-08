@@ -2,186 +2,192 @@
 
 namespace App\Game;
 
+use InvalidArgumentException;
+
 /**
- * World board: 36 territories on six continents. Positions are longitude/latitude
- * projected onto a 2000x830 canvas (generated; edit coordinates, not pixels).
+ * A board: territories grouped into bonus regions, joined by borders.
+ * Definitions live in app/Game/Maps/{id}.php.
  */
 final class Map
 {
-    public const ID = 'world';
+    public const DEFAULT = 'world';
 
-    public const WIDTH = 2000;
+    /** Campaigns created before maps were selectable used this board. */
+    public const LEGACY = 'realms';
 
-    public const HEIGHT = 830;
+    /** @var array<string, self> */
+    private static array $cache = [];
 
-    /** @var array<string, array{name: string, bonus: int, color: string, lx: int, ly: int}> */
-    public const REGIONS = [
-        'north_america' => ['name' => 'North America', 'bonus' => 5, 'color' => '#c9a55a', 'lx' => 263, 'ly' => 459],
-        'south_america' => ['name' => 'South America', 'bonus' => 2, 'color' => '#6aa36a', 'lx' => 375, 'ly' => 594],
-        'europe' => ['name' => 'Europe', 'bonus' => 5, 'color' => '#5b86b8', 'lx' => 739, 'ly' => 224],
-        'africa' => ['name' => 'Africa', 'bonus' => 3, 'color' => '#c27a45', 'lx' => 896, 'ly' => 582],
-        'asia' => ['name' => 'Asia', 'bonus' => 7, 'color' => '#9b7ab8', 'lx' => 1439, 'ly' => 482],
-        'oceania' => ['name' => 'Oceania', 'bonus' => 2, 'color' => '#4aa3a3', 'lx' => 1859, 'ly' => 549],
-    ];
+    /** @var array<string, list<string>> */
+    private array $adjacency = [];
 
-    /** @var array<string, array{name: string, region: string, x: int, y: int}> */
-    public const TERRITORIES = [
-        'alaska' => ['name' => 'Alaska', 'region' => 'north_america', 'x' => 112, 'y' => 118],
-        'western_canada' => ['name' => 'Western Canada', 'region' => 'north_america', 'x' => 302, 'y' => 134],
-        'eastern_canada' => ['name' => 'Eastern Canada', 'region' => 'north_america', 'x' => 515, 'y' => 168],
-        'greenland' => ['name' => 'Greenland', 'region' => 'north_america', 'x' => 728, 'y' => 62],
-        'western_us' => ['name' => 'Western US', 'region' => 'north_america', 'x' => 325, 'y' => 241],
-        'eastern_us' => ['name' => 'Eastern US', 'region' => 'north_america', 'x' => 493, 'y' => 263],
-        'mexico' => ['name' => 'Mexico', 'region' => 'north_america', 'x' => 398, 'y' => 353],
-        'andes' => ['name' => 'Andes', 'region' => 'south_america', 'x' => 549, 'y' => 470],
-        'amazonia' => ['name' => 'Amazonia', 'region' => 'south_america', 'x' => 672, 'y' => 515],
-        'pampas' => ['name' => 'Pampas', 'region' => 'south_america', 'x' => 599, 'y' => 661],
-        'british_isles' => ['name' => 'British Isles', 'region' => 'europe', 'x' => 890, 'y' => 151],
-        'scandinavia' => ['name' => 'Scandinavia', 'region' => 'europe', 'x' => 1025, 'y' => 73],
-        'iberia' => ['name' => 'Iberia', 'region' => 'europe', 'x' => 913, 'y' => 258],
-        'france' => ['name' => 'France', 'region' => 'europe', 'x' => 969, 'y' => 202],
-        'central_europe' => ['name' => 'Central Europe', 'region' => 'europe', 'x' => 1109, 'y' => 157],
-        'balkans' => ['name' => 'Balkans', 'region' => 'europe', 'x' => 1114, 'y' => 235],
-        'russia' => ['name' => 'Russia', 'region' => 'europe', 'x' => 1221, 'y' => 146],
-        'maghreb' => ['name' => 'Maghreb', 'region' => 'africa', 'x' => 963, 'y' => 314],
-        'sahel' => ['name' => 'Sahel', 'region' => 'africa', 'x' => 974, 'y' => 398],
-        'egypt' => ['name' => 'Egypt', 'region' => 'africa', 'x' => 1131, 'y' => 330],
-        'horn_of_africa' => ['name' => 'Horn of Africa', 'region' => 'africa', 'x' => 1198, 'y' => 431],
-        'congo' => ['name' => 'Congo', 'region' => 'africa', 'x' => 1086, 'y' => 487],
-        'southern_africa' => ['name' => 'Southern Africa', 'region' => 'africa', 'x' => 1103, 'y' => 616],
-        'middle_east' => ['name' => 'Middle East', 'region' => 'asia', 'x' => 1221, 'y' => 302],
-        'central_asia' => ['name' => 'Central Asia', 'region' => 'asia', 'x' => 1338, 'y' => 224],
-        'siberia' => ['name' => 'Siberia', 'region' => 'asia', 'x' => 1512, 'y' => 112],
-        'mongolia' => ['name' => 'Mongolia', 'region' => 'asia', 'x' => 1546, 'y' => 207],
-        'china' => ['name' => 'China', 'region' => 'asia', 'x' => 1568, 'y' => 297],
-        'far_east' => ['name' => 'Far East', 'region' => 'asia', 'x' => 1747, 'y' => 134],
-        'japan' => ['name' => 'Japan', 'region' => 'asia', 'x' => 1747, 'y' => 258],
-        'india' => ['name' => 'India', 'region' => 'asia', 'x' => 1400, 'y' => 353],
-        'southeast_asia' => ['name' => 'Southeast Asia', 'region' => 'asia', 'x' => 1540, 'y' => 392],
-        'indonesia' => ['name' => 'Indonesia', 'region' => 'oceania', 'x' => 1607, 'y' => 487],
-        'west_australia' => ['name' => 'Western Australia', 'region' => 'oceania', 'x' => 1618, 'y' => 610],
-        'east_australia' => ['name' => 'Eastern Australia', 'region' => 'oceania', 'x' => 1798, 'y' => 633],
-        'new_zealand' => ['name' => 'New Zealand', 'region' => 'oceania', 'x' => 1926, 'y' => 706],
-    ];
-
-    /** @var list<array{0: string, 1: string}> */
-    public const BORDERS = [
-        ['alaska', 'western_canada'],
-        ['western_canada', 'eastern_canada'],
-        ['western_canada', 'western_us'],
-        ['eastern_canada', 'eastern_us'],
-        ['eastern_canada', 'greenland'],
-        ['western_canada', 'greenland'],
-        ['western_us', 'eastern_us'],
-        ['western_us', 'mexico'],
-        ['eastern_us', 'mexico'],
-        ['andes', 'amazonia'],
-        ['andes', 'pampas'],
-        ['amazonia', 'pampas'],
-        ['british_isles', 'scandinavia'],
-        ['british_isles', 'france'],
-        ['iberia', 'france'],
-        ['france', 'central_europe'],
-        ['central_europe', 'scandinavia'],
-        ['central_europe', 'balkans'],
-        ['central_europe', 'russia'],
-        ['scandinavia', 'russia'],
-        ['balkans', 'russia'],
-        ['maghreb', 'sahel'],
-        ['maghreb', 'egypt'],
-        ['sahel', 'egypt'],
-        ['sahel', 'congo'],
-        ['egypt', 'horn_of_africa'],
-        ['horn_of_africa', 'congo'],
-        ['congo', 'southern_africa'],
-        ['horn_of_africa', 'southern_africa'],
-        ['middle_east', 'central_asia'],
-        ['middle_east', 'india'],
-        ['central_asia', 'siberia'],
-        ['central_asia', 'china'],
-        ['central_asia', 'india'],
-        ['siberia', 'mongolia'],
-        ['siberia', 'far_east'],
-        ['mongolia', 'china'],
-        ['mongolia', 'far_east'],
-        ['china', 'india'],
-        ['china', 'southeast_asia'],
-        ['china', 'far_east'],
-        ['far_east', 'japan'],
-        ['india', 'southeast_asia'],
-        ['indonesia', 'west_australia'],
-        ['indonesia', 'east_australia'],
-        ['west_australia', 'east_australia'],
-        ['east_australia', 'new_zealand'],
-        ['mexico', 'andes'],
-        ['greenland', 'british_isles'],
-        ['iberia', 'maghreb'],
-        ['balkans', 'egypt'],
-        ['amazonia', 'sahel'],
-        ['middle_east', 'egypt'],
-        ['middle_east', 'horn_of_africa'],
-        ['middle_east', 'balkans'],
-        ['central_asia', 'russia'],
-        ['siberia', 'russia'],
-        ['southeast_asia', 'indonesia'],
-        ['far_east', 'alaska'],
-    ];
-
-    /** Land outlines drawn behind the board, as SVG polygon point lists. */
-    public const LANDMASSES = [
-        'north_america' => '22,101 56,78 179,78 263,67 431,62 515,78 616,134 655,179 594,218 571,235 538,274 510,302 515,330 498,308 459,302 420,325 420,358 470,353 476,386 498,420 526,426 487,409 448,386 375,358 347,336 319,302 308,286 269,246 269,202 235,162 179,134 112,146 39,134',
-        'greenland' => '655,134 711,134 851,78 862,22 767,6 627,11 560,34 638,67',
-        'south_america' => '526,426 627,414 683,470 767,504 739,594 694,622 638,666 599,706 582,778 543,750 560,638 571,571 538,549 510,498 515,459',
-        'eurasia' => '907,269 913,230 952,224 935,202 974,185 1008,168 1019,146 991,123 1047,84 1103,73 1187,90 1299,78 1411,62 1523,39 1635,62 1747,67 1859,78 1971,90 1971,106 1915,134 1876,151 1831,140 1758,174 1747,213 1702,230 1680,258 1674,274 1646,263 1646,297 1635,330 1579,358 1568,381 1557,414 1540,459 1523,431 1512,386 1478,347 1456,353 1411,386 1394,426 1372,370 1338,330 1288,330 1277,325 1254,336 1271,375 1210,403 1198,381 1159,314 1154,297 1165,269 1120,263 1109,246 1092,263 1075,246 1036,218 1053,241 1030,258 1008,224 980,230 958,263',
-        'britain' => '930,190 974,185 963,168 952,140 930,146 907,179',
-        'africa' => '868,353 907,302 930,274 1019,263 1075,291 1142,297 1154,314 1204,403 1249,403 1187,482 1187,554 1159,605 1142,633 1075,666 1058,638 1030,566 1036,498 1014,448 918,448 868,392',
-        'japan' => '1691,297 1719,280 1747,269 1758,246 1753,218 1742,235 1725,269 1691,280',
-        'indonesia' => '1495,442 1551,504 1607,515 1663,521 1747,515 1753,487 1691,476 1624,442 1568,459 1523,470',
-        'australia' => '1602,594 1646,566 1691,538 1730,538 1758,532 1781,577 1820,616 1803,678 1753,683 1702,650 1607,661',
-        'new_zealand' => '1926,661 1960,683 1938,700 1904,728 1898,717 1926,694',
-    ];
-
-    /** @return list<string> */
-    public static function ids(): array
-    {
-        return array_keys(self::TERRITORIES);
+    /**
+     * @param  array<string, array{name: string, bonus: int, color: string, lx?: int, ly?: int}>  $regions
+     * @param  array<string, array{name: string, region: string, x: int, y: int}>  $territories
+     * @param  list<array{0: string, 1: string}>  $borders
+     * @param  array<string, string>  $landmasses  SVG polygon point lists
+     * @param  array<int, int>  $armies  starting armies keyed by player count
+     */
+    private function __construct(
+        public readonly string $id,
+        public readonly string $name,
+        public readonly string $description,
+        public readonly int $width,
+        public readonly int $height,
+        public readonly array $armies,
+        public readonly array $regions,
+        public readonly array $territories,
+        public readonly array $borders,
+        public readonly array $landmasses,
+    ) {
+        $this->adjacency = array_fill_keys(array_keys($territories), []);
+        foreach ($borders as [$a, $b]) {
+            $this->adjacency[$a][] = $b;
+            $this->adjacency[$b][] = $a;
+        }
     }
 
-    public static function exists(string $id): bool
+    /** @return list<string> */
+    public static function available(): array
     {
-        return isset(self::TERRITORIES[$id]);
+        return array_map(fn ($f) => basename($f, '.php'), glob(__DIR__.'/Maps/*.php'));
+    }
+
+    public static function has(string $id): bool
+    {
+        return in_array($id, self::available(), true);
+    }
+
+    public static function get(string $id): self
+    {
+        if (! self::has($id)) {
+            throw new InvalidArgumentException("Unknown map [$id].");
+        }
+
+        if (! isset(self::$cache[$id])) {
+            $d = require __DIR__."/Maps/{$id}.php";
+            self::$cache[$id] = new self($id, $d['name'], $d['description'], $d['width'], $d['height'], $d['armies'],
+                $d['regions'], $d['territories'], $d['borders'], $d['landmasses'] ?? []);
+        }
+
+        return self::$cache[$id];
+    }
+
+    /** @return array<string, self> */
+    public static function all(): array
+    {
+        $maps = [];
+        foreach (self::available() as $id) {
+            $maps[$id] = self::get($id);
+        }
+        uasort($maps, fn ($a, $b) => [$a->id !== self::DEFAULT, count($a->territories)] <=> [$b->id !== self::DEFAULT, count($b->territories)]);
+
+        return $maps;
+    }
+
+    /** @return list<string> */
+    public function ids(): array
+    {
+        return array_keys($this->territories);
+    }
+
+    public function exists(string $id): bool
+    {
+        return isset($this->territories[$id]);
     }
 
     /** @return array<string, list<string>> */
-    public static function adjacency(): array
+    public function adjacency(): array
     {
-        static $adjacency = null;
+        return $this->adjacency;
+    }
 
-        if ($adjacency === null) {
-            $adjacency = array_fill_keys(self::ids(), []);
-            foreach (self::BORDERS as [$a, $b]) {
-                $adjacency[$a][] = $b;
-                $adjacency[$b][] = $a;
-            }
+    /** @return list<string> */
+    public function neighbors(string $id): array
+    {
+        return $this->adjacency[$id] ?? [];
+    }
+
+    public function adjacent(string $a, string $b): bool
+    {
+        return in_array($b, $this->neighbors($a), true);
+    }
+
+    /** @return list<string> */
+    public function regionTerritories(string $region): array
+    {
+        return array_keys(array_filter($this->territories, fn ($t) => $t['region'] === $region));
+    }
+
+    public function name(string $territory): string
+    {
+        return $this->territories[$territory]['name'];
+    }
+
+    /** Where to print a region's name: its configured spot, or below its territories. */
+    public function regionLabel(string $region): array
+    {
+        $r = $this->regions[$region];
+        if (isset($r['lx'], $r['ly'])) {
+            return [$r['lx'], $r['ly']];
         }
 
-        return $adjacency;
+        $points = array_map(fn ($t) => $this->territories[$t], $this->regionTerritories($region));
+        $x = array_sum(array_column($points, 'x')) / count($points);
+
+        return [$x, min($this->height - 14, max(array_column($points, 'y')) + 100)];
     }
 
-    /** @return list<string> */
-    public static function neighbors(string $id): array
+    /**
+     * Land shapes to draw. Maps without drawn outlines get one rounded hull per
+     * region (rendered with a thick round stroke so it reads as an island).
+     *
+     * @return list<array{points: string, region: string|null}>
+     */
+    public function landShapes(): array
     {
-        return self::adjacency()[$id] ?? [];
+        if ($this->landmasses !== []) {
+            return array_map(fn ($p) => ['points' => $p, 'region' => null], array_values($this->landmasses));
+        }
+
+        $shapes = [];
+        foreach (array_keys($this->regions) as $region) {
+            $points = array_map(fn ($t) => [$this->territories[$t]['x'], $this->territories[$t]['y']], $this->regionTerritories($region));
+            $shapes[] = ['points' => implode(' ', array_map(fn ($p) => $p[0].','.$p[1], self::hull($points))), 'region' => $region];
+        }
+
+        return $shapes;
     }
 
-    public static function adjacent(string $a, string $b): bool
+    /**
+     * Convex hull (monotone chain).
+     *
+     * @param  list<array{0: int, 1: int}>  $points
+     * @return list<array{0: int, 1: int}>
+     */
+    private static function hull(array $points): array
     {
-        return in_array($b, self::neighbors($a), true);
-    }
+        sort($points);
+        if (count($points) < 3) {
+            return $points;
+        }
+        $cross = fn ($o, $a, $b) => ($a[0] - $o[0]) * ($b[1] - $o[1]) - ($a[1] - $o[1]) * ($b[0] - $o[0]);
+        $lower = $upper = [];
+        foreach ($points as $p) {
+            while (count($lower) >= 2 && $cross($lower[count($lower) - 2], $lower[count($lower) - 1], $p) <= 0) {
+                array_pop($lower);
+            }
+            $lower[] = $p;
+        }
+        foreach (array_reverse($points) as $p) {
+            while (count($upper) >= 2 && $cross($upper[count($upper) - 2], $upper[count($upper) - 1], $p) <= 0) {
+                array_pop($upper);
+            }
+            $upper[] = $p;
+        }
+        array_pop($lower);
+        array_pop($upper);
 
-    /** @return list<string> */
-    public static function regionTerritories(string $region): array
-    {
-        return array_keys(array_filter(self::TERRITORIES, fn ($t) => $t['region'] === $region));
+        return array_merge($lower, $upper);
     }
 }

@@ -1,0 +1,45 @@
+<?php
+
+// Board definition. Coordinates are SVG pixels on a 2000x1000 canvas.
+return [
+    'name' => 'Frontier',
+    'description' => '18 territories in four lands. Short, sharp games.',
+    'width' => 2000,
+    'height' => 1000,
+    'armies' => [2 => 26, 3 => 21, 4 => 17, 5 => 14],
+    'regions' => [
+        'highlands' => ['name' => 'Highlands', 'bonus' => 3, 'color' => '#6f8fb0'],
+        'riverlands' => ['name' => 'Riverlands', 'bonus' => 3, 'color' => '#5e9a6a', 'lx' => 1290, 'ly' => 660],
+        'coast' => ['name' => 'Coast', 'bonus' => 2, 'color' => '#4aa3a3'],
+        'badlands' => ['name' => 'Badlands', 'bonus' => 2, 'color' => '#c27a45'],
+    ],
+    'territories' => [
+        'crag' => ['name' => 'Crag', 'region' => 'highlands', 'x' => 220, 'y' => 170],
+        'eyrie' => ['name' => 'Eyrie', 'region' => 'highlands', 'x' => 480, 'y' => 130],
+        'pinefall' => ['name' => 'Pinefall', 'region' => 'highlands', 'x' => 340, 'y' => 340],
+        'stormwatch' => ['name' => 'Stormwatch', 'region' => 'highlands', 'x' => 620, 'y' => 300],
+        'cairn' => ['name' => 'Cairn', 'region' => 'highlands', 'x' => 160, 'y' => 470],
+        'fordham' => ['name' => 'Fordham', 'region' => 'riverlands', 'x' => 880, 'y' => 250],
+        'millbrook' => ['name' => 'Millbrook', 'region' => 'riverlands', 'x' => 1090, 'y' => 190],
+        'willowmere' => ['name' => 'Willowmere', 'region' => 'riverlands', 'x' => 900, 'y' => 470],
+        'bridgeton' => ['name' => 'Bridgeton', 'region' => 'riverlands', 'x' => 1130, 'y' => 420],
+        'reedholm' => ['name' => 'Reedholm', 'region' => 'riverlands', 'x' => 1010, 'y' => 640],
+        'saltgate' => ['name' => 'Saltgate', 'region' => 'coast', 'x' => 1420, 'y' => 180],
+        'lighthouse' => ['name' => 'Lighthouse', 'region' => 'coast', 'x' => 1660, 'y' => 270],
+        'harbor' => ['name' => 'Harbor', 'region' => 'coast', 'x' => 1450, 'y' => 470],
+        'shellbeach' => ['name' => 'Shellbeach', 'region' => 'coast', 'x' => 1720, 'y' => 540],
+        'dustfall' => ['name' => 'Dustfall', 'region' => 'badlands', 'x' => 400, 'y' => 730],
+        'redrock' => ['name' => 'Redrock', 'region' => 'badlands', 'x' => 640, 'y' => 640],
+        'mesa' => ['name' => 'Mesa', 'region' => 'badlands', 'x' => 700, 'y' => 860],
+        'scorch' => ['name' => 'Scorch', 'region' => 'badlands', 'x' => 1250, 'y' => 830],
+    ],
+    'borders' => [
+        ['crag', 'eyrie'], ['crag', 'pinefall'], ['eyrie', 'pinefall'], ['eyrie', 'stormwatch'], ['pinefall', 'stormwatch'], ['pinefall', 'cairn'], ['crag', 'cairn'],
+        ['fordham', 'millbrook'], ['fordham', 'willowmere'], ['millbrook', 'bridgeton'], ['willowmere', 'bridgeton'], ['willowmere', 'reedholm'], ['bridgeton', 'reedholm'],
+        ['saltgate', 'lighthouse'], ['saltgate', 'harbor'], ['lighthouse', 'harbor'], ['harbor', 'shellbeach'], ['lighthouse', 'shellbeach'],
+        ['dustfall', 'redrock'], ['dustfall', 'mesa'], ['redrock', 'mesa'], ['mesa', 'scorch'],
+        ['stormwatch', 'fordham'], ['stormwatch', 'willowmere'], ['cairn', 'dustfall'], ['pinefall', 'redrock'], ['redrock', 'willowmere'],
+        ['reedholm', 'scorch'], ['reedholm', 'mesa'], ['millbrook', 'saltgate'], ['bridgeton', 'harbor'], ['scorch', 'shellbeach'],
+    ],
+    'landmasses' => [],
+];

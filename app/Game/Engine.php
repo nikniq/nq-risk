@@ -21,8 +21,6 @@ class Engine
     public const TRADE_VALUES = [4, 6, 8, 10, 12, 15];
 
     /** Starting armies per player, keyed by player count. */
-    public const STARTING_ARMIES = [2 => 40, 3 => 35, 4 => 30, 5 => 25];
-
     public const LOG_LIMIT = 80;
 
     public const DIFFICULTIES = ['easy', 'normal', 'hard'];
@@ -30,13 +28,16 @@ class Engine
     /** @var Closure(int, int): int */
     private Closure $rng;
 
+    public Map $map;
+
     public function __construct(public array $state, ?Closure $rng = null)
     {
         $this->rng = $rng ?? fn (int $min, int $max): int => random_int($min, $max);
+        $this->map = Map::get($state['map'] ?? Map::LEGACY);
     }
 
     /** Build a fresh game with territories dealt randomly and starting armies spread out. */
-    public static function newGame(string $humanName, int $opponents, ?Closure $rng = null, string $difficulty = 'normal'): self
+    public static function newGame(string $humanName, int $opponents, ?Closure $rng = null, string $difficulty = 'normal', string $map = Map::DEFAULT): self
     {
         if ($opponents < 1 || $opponents > 4) {
             throw new GameRuleException('Choose between 1 and 4 opponents.');
@@ -45,7 +46,11 @@ class Engine
             throw new GameRuleException('Unknown difficulty.');
         }
 
-        $engine = new self([], $rng);
+        if (! Map::has($map)) {
+            throw new GameRuleException('Unknown map.');
+        }
+
+        $engine = new self(['map' => $map], $rng);
         $count = $opponents + 1;
 
         $players = [['name' => $humanName, 'ai' => false, 'color' => self::COLORS[0], 'alive' => true, 'cards' => []]];
@@ -53,7 +58,7 @@ class Engine
             $players[] = ['name' => self::AI_NAMES[$i - 1], 'ai' => true, 'color' => self::COLORS[$i], 'alive' => true, 'cards' => []];
         }
 
-        $ids = $engine->shuffle(Map::ids());
+        $ids = $engine->shuffle($engine->map->ids());
         $owners = [];
         $armies = [];
         foreach ($ids as $i => $id) {
@@ -63,21 +68,21 @@ class Engine
 
         foreach (array_keys($players) as $p) {
             $owned = array_keys(array_filter($owners, fn ($o) => $o === $p));
-            $extra = self::STARTING_ARMIES[$count] - count($owned);
+            $extra = $engine->map->armies[$count] - count($owned);
             for ($n = 0; $n < $extra; $n++) {
                 $armies[$owned[$engine->roll(0, count($owned) - 1)]]++;
             }
         }
 
         $deck = [];
-        foreach (Map::ids() as $i => $id) {
+        foreach ($engine->map->ids() as $i => $id) {
             $deck[] = ['territory' => $id, 'symbol' => self::SYMBOLS[$i % 3]];
         }
         $deck[] = ['territory' => null, 'symbol' => 'wild'];
         $deck[] = ['territory' => null, 'symbol' => 'wild'];
 
         $engine->state = [
-            'map' => Map::ID,
+            'map' => $map,
             'players' => $players,
             'owners' => $owners,
             'armies' => $armies,
@@ -140,8 +145,8 @@ class Engine
         $owned = $this->territoriesOf($player);
         $regions = [];
 
-        foreach (Map::REGIONS as $key => $region) {
-            if (array_diff(Map::regionTerritories($key), $owned) === []) {
+        foreach ($this->map->regions as $key => $region) {
+            if (array_diff($this->map->regionTerritories($key), $owned) === []) {
                 $regions[$region['name']] = $region['bonus'];
             }
         }
@@ -207,7 +212,7 @@ class Engine
         $seen = [$from => true];
         $queue = [$from];
         while ($queue) {
-            foreach (Map::neighbors(array_shift($queue)) as $n) {
+            foreach ($this->map->neighbors(array_shift($queue)) as $n) {
                 if (! isset($seen[$n]) && $this->state['owners'][$n] === $owner) {
                     $seen[$n] = true;
                     $queue[] = $n;
@@ -236,8 +241,8 @@ class Engine
     public function regionOwners(): array
     {
         $owners = [];
-        foreach (array_keys(Map::REGIONS) as $key) {
-            $holders = array_unique(array_map(fn ($t) => $this->state['owners'][$t], Map::regionTerritories($key)));
+        foreach (array_keys($this->map->regions) as $key) {
+            $holders = array_unique(array_map(fn ($t) => $this->state['owners'][$t], $this->map->regionTerritories($key)));
             $owners[$key] = count($holders) === 1 ? reset($holders) : null;
         }
 
@@ -328,7 +333,7 @@ class Engine
 
         $this->state['armies'][$territory] += $count;
         $this->state['reserve'] -= $count;
-        $this->log("{$this->name($p)} placed {$count} on ".Map::TERRITORIES[$territory]['name'].'.');
+        $this->log("{$this->name($p)} placed {$count} on ".$this->map->name($territory).'.');
 
         if ($this->state['reserve'] === 0) {
             $this->state['phase'] = 'attack';
@@ -345,10 +350,10 @@ class Engine
         $p = $this->current();
         $this->assertOwned($from, $p);
 
-        if (! Map::exists($to) || $this->state['owners'][$to] === $p) {
+        if (! $this->map->exists($to) || $this->state['owners'][$to] === $p) {
             throw new GameRuleException('Choose an enemy territory to attack.');
         }
-        if (! Map::adjacent($from, $to)) {
+        if (! $this->map->adjacent($from, $to)) {
             throw new GameRuleException('You can only attack an adjacent territory.');
         }
         if ($this->state['armies'][$from] < 2) {
@@ -398,7 +403,7 @@ class Engine
 
         $this->state['armies'][$from] -= $count;
         $this->state['armies'][$to] += $count;
-        $this->log("{$this->name($p)} fortified ".Map::TERRITORIES[$to]['name']." with {$count}.");
+        $this->log("{$this->name($p)} fortified ".$this->map->name($to)." with {$count}.");
         $this->endTurn();
     }
 
@@ -474,7 +479,7 @@ class Engine
 
         $this->state['owners'][$to] = $p;
         $this->state['conquered'] = true;
-        $this->log("{$this->name($p)} conquered ".Map::TERRITORIES[$to]['name']." from {$this->name($defender)}.");
+        $this->log("{$this->name($p)} conquered ".$this->map->name($to)." from {$this->name($defender)}.");
 
         if ($this->territoriesOf($defender) === []) {
             $this->eliminate($defender, $p);
@@ -583,7 +588,7 @@ class Engine
 
     private function assertOwned(string $territory, int $player): void
     {
-        if (! Map::exists($territory) || $this->state['owners'][$territory] !== $player) {
+        if (! $this->map->exists($territory) || $this->state['owners'][$territory] !== $player) {
             throw new GameRuleException('You do not control that territory.');
         }
     }

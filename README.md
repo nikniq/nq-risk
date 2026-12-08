@@ -56,13 +56,19 @@ The Nikniq authorization endpoint must support OAuth 2.0 authorization-code flow
 
 ## The game
 
-Single-player campaigns against 1–4 AI commanders on a **world map**: 36 territories across six continents, with sea routes (dashed) linking continents and wrapping across the Pacific.
+Single-player campaigns against 1–4 AI commanders. Choose a map when starting:
+
+- **World** — 36 territories on six continents, sea routes (dashed) and a Pacific crossing.
+- **Shattered Realms** — 24 territories in five fictional realms.
+- **Frontier** — 18 territories in four lands, for short games.
+
+Maps are data files in `app/Game/Maps/{id}.php` (regions, territories with x/y, borders, optional land outlines and starting armies); add a file to add a map. Maps without outlines get an island drawn around each region.
 
 - **Reinforce:** one army per 3 territories (min 3) plus continent bonuses (North America 5, South America 2, Europe 5, Africa 3, Asia 7, Oceania 2). Trade sets of 3 cards (three of a kind, one of each, or any with a wild) for 4, 6, 8, 10, 12, 15, then +5 armies. Holding 5+ cards forces a trade.
 - **Attack:** up to 3 attacking dice vs up to 2 defending; highest dice compared, defender wins ties. Blitz repeats until conquest or exhaustion. Conquering earns one card per turn; eliminating a player takes their cards.
 - **Fortify:** one move between territories connected through your own lands, which ends the turn.
 
-All rules run server-side in `app/Game/Engine.php` (state stored as JSON on the `games` table); the AI lives in `app/Game/Ai.php` and the map in `app/Game/Map.php`.
+All rules run server-side in `app/Game/Engine.php` (state stored as JSON on the `games` table); the AI lives in `app/Game/Ai.php` and maps are loaded by `app/Game/Map.php`.
 
 ## Operations
 

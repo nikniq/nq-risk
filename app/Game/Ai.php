@@ -107,7 +107,7 @@ class Ai
         $bestScore = PHP_INT_MIN;
 
         foreach ($e->territoriesOf($p) as $t) {
-            foreach (Map::neighbors($t) as $n) {
+            foreach ($this->engine->map->neighbors($t) as $n) {
                 if ($e->state['owners'][$n] === $p) {
                     continue;
                 }
@@ -133,7 +133,7 @@ class Ai
             if ($mine < 3) {
                 continue;
             }
-            foreach (Map::neighbors($t) as $n) {
+            foreach ($this->engine->map->neighbors($t) as $n) {
                 if ($e->state['owners'][$n] === $p) {
                     continue;
                 }
@@ -150,14 +150,16 @@ class Ai
     /** Prefer targets in regions the player already mostly holds. */
     private function regionPull(string $territory, int $p): int
     {
-        $region = Map::regionTerritories(Map::TERRITORIES[$territory]['region']);
+        $map = $this->engine->map;
+        $regionKey = $map->territories[$territory]['region'];
+        $region = $map->regionTerritories($regionKey);
         $owners = array_map(fn ($t) => $this->engine->state['owners'][$t], $region);
         $owned = count(array_filter($owners, fn ($o) => $o === $p));
         $pull = intdiv($owned * 4, count($region));
 
         // Hard AI goes out of its way to break anyone else's region bonus.
         if ($this->profile['hunt'] && count(array_unique($owners)) === 1 && $owners[0] !== $p) {
-            $pull += 4 + Map::REGIONS[Map::TERRITORIES[$territory]['region']]['bonus'];
+            $pull += 4 + $map->regions[$regionKey]['bonus'];
         }
 
         return $pull;
@@ -165,7 +167,7 @@ class Ai
 
     private function bordersEnemy(string $territory, int $p): bool
     {
-        foreach (Map::neighbors($territory) as $n) {
+        foreach ($this->engine->map->neighbors($territory) as $n) {
             if ($this->engine->state['owners'][$n] !== $p) {
                 return true;
             }

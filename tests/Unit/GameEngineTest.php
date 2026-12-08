@@ -17,26 +17,57 @@ class GameEngineTest extends TestCase
         };
     }
 
-    public function test_map_borders_are_symmetric_and_connected(): void
+    public function test_every_map_is_valid_symmetric_and_connected(): void
     {
-        foreach (Map::adjacency() as $id => $neighbors) {
-            $this->assertNotEmpty($neighbors, "$id has no neighbours");
-            foreach ($neighbors as $n) {
-                $this->assertTrue(Map::adjacent($n, $id));
-            }
-        }
+        $this->assertContains('world', Map::available());
+        $this->assertGreaterThanOrEqual(3, count(Map::available()));
 
-        $seen = ['alaska' => true];
-        $queue = ['alaska'];
-        while ($queue) {
-            foreach (Map::neighbors(array_shift($queue)) as $n) {
-                if (! isset($seen[$n])) {
-                    $seen[$n] = true;
-                    $queue[] = $n;
+        foreach (Map::all() as $id => $map) {
+            foreach ($map->borders as [$a, $b]) {
+                $this->assertTrue($map->exists($a) && $map->exists($b), "$id: border $a-$b names an unknown territory");
+            }
+            foreach ($map->territories as $tid => $t) {
+                $this->assertArrayHasKey($t['region'], $map->regions, "$id: $tid has an unknown region");
+                $this->assertNotEmpty($map->neighbors($tid), "$id: $tid has no neighbours");
+                $this->assertTrue($t['x'] >= 0 && $t['x'] <= $map->width && $t['y'] >= 0 && $t['y'] <= $map->height, "$id: $tid is off the board");
+            }
+            foreach ([2, 3, 4, 5] as $players) {
+                $this->assertGreaterThan(count($map->territories) / $players, $map->armies[$players], "$id: too few armies for $players players");
+            }
+
+            $start = $map->ids()[0];
+            $seen = [$start => true];
+            $queue = [$start];
+            while ($queue) {
+                foreach ($map->neighbors(array_shift($queue)) as $n) {
+                    if (! isset($seen[$n])) {
+                        $seen[$n] = true;
+                        $queue[] = $n;
+                    }
                 }
             }
+            $this->assertCount(count($map->territories), $seen, "$id is not fully connected");
+            $this->assertNotEmpty($map->landShapes());
         }
-        $this->assertCount(count(Map::TERRITORIES), $seen);
+    }
+
+    public function test_games_finish_on_every_map(): void
+    {
+        foreach (Map::available() as $map) {
+            $engine = Engine::newGame('Bot', 3, map: $map);
+            $engine->state['players'][0]['ai'] = true;
+            for ($i = 0; $i < 60 && ! $engine->isOver(); $i++) {
+                $engine->runAi();
+            }
+            $this->assertTrue($engine->isOver(), "game on $map did not finish");
+            $this->assertSame($map, $engine->state['map']);
+        }
+    }
+
+    public function test_unknown_map_is_rejected(): void
+    {
+        $this->expectException(GameRuleException::class);
+        Engine::newGame('Tester', 1, map: 'atlantis');
     }
 
     public function test_new_game_deals_every_territory_with_correct_army_totals(): void
@@ -44,12 +75,12 @@ class GameEngineTest extends TestCase
         $engine = Engine::newGame('Tester', 2);
         $state = $engine->state;
 
-        $this->assertCount(count(Map::TERRITORIES), $state['owners']);
+        $this->assertCount(count(Map::get('world')->territories), $state['owners']);
         $this->assertSame('reinforce', $state['phase']);
         $this->assertSame(0, $state['turn']);
         foreach ([0, 1, 2] as $p) {
             $total = array_sum(array_map(fn ($t) => $state['armies'][$t], $engine->territoriesOf($p)));
-            $this->assertSame(Engine::STARTING_ARMIES[3], $total);
+            $this->assertSame(Map::get('world')->armies[3], $total);
         }
         $this->assertCount(38, $state['deck']);
     }
@@ -57,10 +88,10 @@ class GameEngineTest extends TestCase
     public function test_reinforcements_include_region_bonus(): void
     {
         $engine = Engine::newGame('Tester', 1);
-        foreach (Map::ids() as $id) {
+        foreach (Map::get('world')->ids() as $id) {
             $engine->state['owners'][$id] = 1;
         }
-        foreach (Map::regionTerritories('oceania') as $id) {
+        foreach (Map::get('world')->regionTerritories('oceania') as $id) {
             $engine->state['owners'][$id] = 0;
         }
 
@@ -236,7 +267,7 @@ class GameEngineTest extends TestCase
         $engine = $this->duel(attackers: 2, defenders: 1);
         $breakdown = $engine->reinforcementBreakdown(0);
 
-        $this->assertSame(count(Map::TERRITORIES) - 2, $breakdown['territories']);
+        $this->assertSame(count(Map::get('world')->territories) - 2, $breakdown['territories']);
         $this->assertArrayHasKey('Europe', $breakdown['regions']);
         $this->assertArrayNotHasKey('North America', $breakdown['regions']);
         $this->assertSame($engine->reinforcementsFor(0), $breakdown['base'] + array_sum($breakdown['regions']));
@@ -261,7 +292,7 @@ class GameEngineTest extends TestCase
     private function duel(int $attackers, int $defenders): Engine
     {
         $engine = Engine::newGame('Tester', 1);
-        foreach (Map::ids() as $id) {
+        foreach (Map::get('world')->ids() as $id) {
             $engine->state['owners'][$id] = 0;
             $engine->state['armies'][$id] = 1;
         }

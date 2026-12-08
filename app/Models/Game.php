@@ -33,10 +33,10 @@ class Game extends Model
         return $this->belongsTo(User::class);
     }
 
-    /** Campaigns started on a board that has since been replaced cannot be played. */
+    /** Campaigns on a board that no longer exists cannot be played. */
     public function isLegacy(): bool
     {
-        return ($this->state['map'] ?? null) !== Map::ID;
+        return ! Map::has($this->state['map'] ?? Map::LEGACY);
     }
 
     public function engine(): Engine
