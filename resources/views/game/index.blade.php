@@ -46,7 +46,39 @@
             <button class="button primary" type="submit">Start campaign</button>
         </form>
     </article>
-    <article class="territory" style="grid-column: span 2">
+    <article class="territory">
+        <strong>Play with friends</strong>
+        <form method="POST" action="{{ route('multi.store') }}">
+            @csrf
+            @guest
+                <div class="field"><label for="mp-name">Your name</label><input id="mp-name" name="name" maxlength="40" value="{{ old('name') }}" required></div>
+            @endguest
+            <div class="field">
+                <label for="mp-map">Map</label>
+                <select id="mp-map" name="map" class="select">
+                    @foreach ($maps as $id => $m)<option value="{{ $id }}">{{ $m->name }}</option>@endforeach
+                </select>
+            </div>
+            <div class="row" style="display:flex;gap:8px">
+                <div class="field" style="flex:1"><label for="seats">Players</label>
+                    <select id="seats" name="seats" class="select">@foreach ([2, 3, 4, 5] as $n)<option value="{{ $n }}">{{ $n }}</option>@endforeach</select>
+                </div>
+                <div class="field" style="flex:1"><label for="ai">+ AI</label>
+                    <select id="ai" name="ai" class="select">@foreach ([0, 1, 2, 3] as $n)<option value="{{ $n }}">{{ $n }}</option>@endforeach</select>
+                </div>
+            </div>
+            <input type="hidden" name="difficulty" value="normal">
+            <button class="button primary" type="submit">Create &amp; invite</button>
+        </form>
+        <div class="field">
+            <label for="code">Have an invite code?</label>
+            <form onsubmit="event.preventDefault(); const c = this.code.value.trim(); if (c) location.assign(@json(url('/join')) + '/' + encodeURIComponent(c.toUpperCase()));" style="display:flex;gap:8px">
+                <input id="code" name="code" placeholder="ABCD1234" maxlength="16">
+                <button class="button" type="submit" style="flex:0 0 auto">Join</button>
+            </form>
+        </div>
+    </article>
+    <article class="territory" style="grid-column: span 3">
         <strong>Your campaigns</strong>
         @forelse ($games as $g)
             <div class="campaign-row">
@@ -58,8 +90,16 @@
                     </form>
                     @continue
                 @endif
-                <a href="{{ route('games.show', $g) }}">Campaign #{{ $g->id }}</a>
-                <span class="small">{{ ucfirst($g->status) }} · {{ App\Game\Map::get($g->state['map'] ?? App\Game\Map::LEGACY)->name }} · {{ ucfirst($g->state['difficulty'] ?? 'normal') }} · round {{ $g->state['round'] }} · {{ count($g->state['players']) }} players · {{ $g->updated_at->diffForHumans() }}</span>
+                <a href="{{ route('games.show', $g) }}">Campaign #{{ $g->id }}{{ $g->isMultiplayer() ? ' · multiplayer' : '' }}</a>
+                @if ($g->isWaiting())
+                    <span class="small">Waiting for players · {{ $g->players->count() }}/{{ $g->settings['seats'] }} joined · {{ App\Game\Map::get($g->settings['map'])->name }}</span>
+                @else
+                    @php
+                        $mySeat = $g->isMultiplayer() ? $g->players->first(fn ($p) => auth()->id() ? $p->user_id === auth()->id() : $p->guest_token === session(App\Support\GuestPlayer::SESSION_KEY))?->seat : 0;
+                        $yourTurn = $g->status === 'active' && $mySeat !== null && $g->state['turn'] === $mySeat;
+                    @endphp
+                    <span class="small">{!! $yourTurn ? '<b style="color:#f1d991">Your turn</b>' : e(ucfirst($g->status)) !!} · {{ App\Game\Map::get($g->state['map'] ?? App\Game\Map::LEGACY)->name }} · {{ ucfirst($g->state['difficulty'] ?? 'normal') }} · round {{ $g->state['round'] }} · {{ count($g->state['players']) }} players · {{ $g->updated_at->diffForHumans() }}</span>
+                @endif
             </div>
         @empty
             <span class="small">No campaigns yet. Start one to deploy your armies.</span>

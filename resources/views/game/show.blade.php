@@ -29,6 +29,7 @@
     .map .badge { font-size: 20px; font-weight: 800; fill: #f1d991; paint-order: stroke; stroke: #0b1826; stroke-width: 5px; pointer-events: none; }
     .map .node.battle circle:nth-child(2) { stroke: #ff6b57 !important; stroke-width: 6; animation: pulse 1.2s ease-in-out 3; }
     @keyframes pulse { 50% { stroke-opacity: .2; } }
+    .link-button { background: none; border: 0; color: #d3b86e; cursor: pointer; font: inherit; font-size: 12px; padding: 0 0 0 6px; }
     .region-row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
     .map text { pointer-events: none; font-family: inherit; }
     .map .count { font-weight: 800; font-size: 24px; fill: #111; text-anchor: middle; dominant-baseline: central; }
@@ -55,9 +56,10 @@
 
 @section('content')
 @php
-    $me = 0;
     $phase = $state['phase'];
-    $myTurn = $engine->isHumanTurn();
+    $myTurn = $engine->isHumanTurn() && $engine->current() === $me;
+    $multi = $game->isMultiplayer();
+    $seated = $multi ? $game->players->pluck('seat')->all() : [0];
     $mine = $engine->territoriesOf($me);
     $name = fn ($id) => $map->territories[$id]['name'];
     $hand = $state['players'][$me]['cards'];
@@ -74,6 +76,9 @@
 @guest
     <p class="small" style="margin: 6px 0">Guest campaign · <a href="{{ route('register') }}">create an account</a> or <a href="{{ route('login') }}">sign in</a> to keep it.</p>
 @endguest
+@if (! $myTurn && $state['winner'] === null)
+    <div class="status" style="margin: 12px 0" id="waiting">Waiting for {{ $engine->name($state['turn']) }} to move… this page updates automatically.</div>
+@endif
 @if ($errors->any())<div class="errors" style="margin: 12px 0"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
 <div class="game">
@@ -124,7 +129,7 @@
     </div>
 
     <aside>
-        @php $away = $engine->sinceLastTurn(); @endphp
+        @php $away = $engine->sinceLastTurn($me); @endphp
         @if ($myTurn && $away !== [] && $state['round'] > 1)
             <div class="panel away">
                 <h3>While you were away</h3>
@@ -238,7 +243,12 @@
             @foreach ($state['players'] as $i => $pl)
                 <div class="player {{ $pl['alive'] ? '' : 'dead' }}">
                     <span class="swatch" style="background: {{ $pl['color'] }}"></span>
-                    <span>{{ $pl['name'] }}{{ $i === $state['turn'] && $state['winner'] === null ? ' ◂' : '' }}</span>
+                    <span>{{ $pl['name'] }}{{ $i === $me ? ' (you)' : '' }}{{ $pl['ai'] ? ' · AI' : '' }}{{ $i === $state['turn'] && $state['winner'] === null ? ' ◂' : '' }}</span>
+                    @if ($multi && $isHost && $i !== $me && ! $pl['ai'] && $pl['alive'] && $state['winner'] === null)
+                        <form method="POST" action="{{ route('multi.ai', [$game, $i]) }}" onsubmit="return confirm('Hand {{ e($pl['name']) }}\'s seat to the AI?')">
+                            @csrf <button class="link-button" type="submit" title="Hand this seat to the AI">→ AI</button>
+                        </form>
+                    @endif
                     <span class="small" style="margin-left:auto">{{ count($engine->territoriesOf($i)) }} terr · {{ count($pl['cards']) }} cards</span>
                 </div>
             @endforeach
@@ -282,10 +292,16 @@
             </ol>
         </div>
 
-        <form method="POST" action="{{ route('games.destroy', $game) }}" onsubmit="return confirm('Abandon this campaign?')">
-            @csrf @method('DELETE')
-            <button class="button" type="submit" style="width:100%">{{ $state['winner'] === null ? 'Abandon campaign' : 'Delete campaign' }}</button>
-        </form>
+        @if ($isHost)
+            <form method="POST" action="{{ route('games.destroy', $game) }}" onsubmit="return confirm('{{ $multi ? 'End this campaign for every player?' : 'Abandon this campaign?' }}')">
+                @csrf @method('DELETE')
+                <button class="button" type="submit" style="width:100%">{{ $state['winner'] === null ? ($multi ? 'End campaign for everyone' : 'Abandon campaign') : 'Delete campaign' }}</button>
+            </form>
+        @else
+            <form method="POST" action="{{ route('multi.leave', $game) }}" onsubmit="return confirm('Leave? The AI will take over your armies.')">
+                @csrf <button class="button" type="submit" style="width:100%">Leave campaign</button>
+            </form>
+        @endif
     </aside>
 </div>
 
@@ -293,7 +309,7 @@
     document.documentElement.classList.add('js');
     window.board = @json($board);
     (() => {
-        const { phase, owners, adjacency, connected, armies, reserve, names, lastBattle, selection } = window.board;
+        const { me, phase, owners, adjacency, connected, armies, reserve, names, lastBattle, selection } = window.board;
         lastBattle?.forEach(id => document.querySelector(`.node[data-id="${id}"]`)?.classList.add('battle'));
         const map = document.getElementById('map');
         const fromSelect = document.querySelector('select[data-pick="from"]');
@@ -306,7 +322,7 @@
 
         // Legal destinations for the chosen source in the current phase.
         const targetsFor = from => {
-            if (phase === 'attack') return adjacency[from].filter(t => owners[t] !== 0);
+            if (phase === 'attack') return adjacency[from].filter(t => owners[t] !== me);
             if (phase === 'fortify') return connected[from] || [];
             return [];
         };
@@ -371,7 +387,7 @@
             document.getElementById('queue-confirm').disabled = queued() === 0;
         };
         const enqueue = (id, e) => {
-            if (owners[id] !== 0) return;
+            if (owners[id] !== me) return;
             if (e.altKey) { if (queue[id] && --queue[id] === 0) delete queue[id]; }
             else {
                 const add = e.shiftKey ? reserve - queued() : Math.min(1, reserve - queued());
@@ -448,5 +464,23 @@
         showOdds();
         syncFortifyMax();
     })();
+
+    // Refresh when another player (or the AI after them) changes the game.
+    @if ($multi && $state['winner'] === null)
+    (() => {
+        let version = {{ $game->version }};
+        const myTurn = {{ $myTurn ? 'true' : 'false' }};
+        setInterval(async () => {
+            if (document.hidden) return;
+            try {
+                const res = await fetch(@json(route('games.version', $game)), { headers: { Accept: 'application/json' } });
+                if (!res.ok) return;
+                const data = await res.json();
+                if (data.version !== version && !myTurn) location.reload();
+                version = data.version;
+            } catch (e) {}
+        }, myTurn ? 10000 : 3000);
+    })();
+    @endif
 </script>
 @endsection

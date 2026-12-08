@@ -70,6 +70,12 @@ Maps are data files in `app/Game/Maps/{id}.php` (regions, territories with x/y, 
 
 All rules run server-side in `app/Game/Engine.php` (state stored as JSON on the `games` table); the AI lives in `app/Game/Ai.php` and maps are loaded by `app/Game/Map.php`.
 
+## Multiplayer
+
+From the lobby, **Play with friends** creates a waiting room with an invite link and code (2–5 human seats, optionally plus AI). Friends join with an account or as guests; the host starts once at least two players are in. Only the player whose turn it is can move; AI seats play automatically between human turns.
+
+Open boards poll `GET /games/{id}/version` every few seconds and reload when another player moves, so no websocket server is needed. If someone disappears, the host can hand their seat to the AI; a player who leaves mid-game is replaced by the AI too.
+
 ## Operations
 
 - `./cx.sh` — local menu: tests, lint, deploy over SSH, what's-live, migrations, caches, health, logs, artisan, maintenance mode. Configure with `CX_REMOTE` (SSH alias, default `nq-risk`), `CX_REMOTE_APP` (default `www/nq-risk`) and `CX_APP_URL`, or a git-ignored `vars.sh`.

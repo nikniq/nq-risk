@@ -1,0 +1,181 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Game;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class MultiplayerTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createGame(User $host, array $overrides = []): Game
+    {
+        $this->actingAs($host)->post('/multiplayer', $overrides + ['map' => 'frontier', 'seats' => 2, 'ai' => 0])->assertRedirect();
+
+        return Game::latest('id')->firstOrFail();
+    }
+
+    private function startedGame(): array
+    {
+        [$host, $friend] = User::factory()->count(2)->create();
+        $game = $this->createGame($host);
+        $this->actingAs($friend)->post("/join/{$game->invite_code}")->assertRedirect("/games/{$game->id}");
+        $this->actingAs($host)->post("/games/{$game->id}/start")->assertRedirect("/games/{$game->id}");
+
+        return [$host, $friend, $game->fresh()];
+    }
+
+    public function test_host_creates_a_waiting_room_with_an_invite_link(): void
+    {
+        $host = User::factory()->create(['name' => 'Hosty']);
+        $game = $this->createGame($host);
+
+        $this->assertSame('waiting', $game->status);
+        $this->assertSame('multi', $game->mode);
+        $this->assertNotEmpty($game->invite_code);
+        $this->assertSame(['Hosty'], $game->players->pluck('name')->all());
+
+        $this->get("/games/{$game->id}")->assertOk()->assertSee($game->invite_code)->assertSee('Start now');
+        $this->get('/game')->assertSee('Waiting for players');
+    }
+
+    public function test_friends_join_by_link_and_host_starts_the_game(): void
+    {
+        [$host, $friend, $game] = $this->startedGame();
+
+        $this->assertSame('active', $game->status);
+        $this->assertCount(2, $game->state['players']);
+        $this->assertFalse($game->state['players'][1]['ai']);
+        $this->assertSame($friend->name, $game->state['players'][1]['name']);
+        $this->assertSame([0, 1], $game->players->pluck('seat')->all());
+
+        $this->actingAs($friend)->get("/games/{$game->id}")->assertOk()->assertSee('Waiting for')->assertSee('(you)');
+        $this->actingAs($host)->get("/games/{$game->id}")->assertOk()->assertSee('Your turn');
+    }
+
+    public function test_only_the_player_whose_turn_it_is_can_move(): void
+    {
+        [$host, $friend, $game] = $this->startedGame();
+        $friendLand = array_search(1, $game->state['owners'], true);
+        $hostLand = array_search(0, $game->state['owners'], true);
+
+        $this->actingAs($friend)->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $friendLand, 'count' => 1])
+            ->assertSessionHasErrors('game');
+
+        $this->actingAs($host)->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $hostLand, 'count' => $game->state['reserve']]);
+        $this->actingAs($host)->post("/games/{$game->id}/act", ['action' => 'end_turn'])->assertSessionHasNoErrors();
+
+        $game->refresh();
+        $this->assertSame(1, $game->state['turn'], 'the human friend plays next, not the AI');
+        $this->actingAs($friend)->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $friendLand, 'count' => $game->state['reserve']])
+            ->assertSessionHasNoErrors();
+    }
+
+    public function test_version_endpoint_changes_when_someone_moves(): void
+    {
+        [$host, $friend, $game] = $this->startedGame();
+        $before = $this->actingAs($friend)->getJson("/games/{$game->id}/version")->assertOk()->json('version');
+
+        $land = array_search(0, $game->state['owners'], true);
+        $this->actingAs($host)->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $land, 'count' => 1]);
+
+        $this->assertGreaterThan($before, $this->actingAs($friend)->getJson("/games/{$game->id}/version")->json('version'));
+    }
+
+    public function test_guests_can_join_and_ai_fills_extra_seats(): void
+    {
+        $host = User::factory()->create();
+        $game = $this->createGame($host, ['seats' => 3, 'ai' => 2]);
+
+        auth()->logout();
+        $this->flushSession();
+        $this->get("/join/{$game->invite_code}")->assertOk()->assertSee('commander name');
+        $this->post("/join/{$game->invite_code}", ['name' => 'Wanderer'])->assertRedirect("/games/{$game->id}");
+        $this->get("/games/{$game->id}")->assertOk()->assertSee('Waiting for the host');
+
+        $this->actingAs($host)->post("/games/{$game->id}/start");
+        $players = $game->fresh()->state['players'];
+        $this->assertSame([false, false, true, true], array_column($players, 'ai'));
+        $this->assertSame('Wanderer', $players[1]['name']);
+    }
+
+    public function test_full_or_started_games_cannot_be_joined(): void
+    {
+        [, , $game] = $this->startedGame();
+        $late = User::factory()->create();
+
+        $this->actingAs($late)->get("/join/{$game->invite_code}")->assertOk()->assertSee('already started');
+        $this->actingAs($late)->post("/join/{$game->invite_code}")->assertSessionHasErrors('game');
+        $this->actingAs($late)->get("/games/{$game->id}")->assertNotFound();
+        $this->actingAs($late)->getJson("/games/{$game->id}/version")->assertNotFound();
+    }
+
+    public function test_host_can_hand_an_absent_player_to_the_ai(): void
+    {
+        [$host, $friend, $game] = $this->startedGame();
+
+        $this->actingAs($friend)->post("/games/{$game->id}/seats/1/ai")->assertNotFound(); // only the host
+        $this->actingAs($host)->post("/games/{$game->id}/seats/1/ai")->assertRedirect();
+
+        $game->refresh();
+        $this->assertTrue($game->state['players'][1]['ai']);
+        $this->actingAs($friend)->get("/games/{$game->id}")->assertNotFound();
+    }
+
+    public function test_leaving_mid_game_hands_the_seat_to_the_ai_and_play_continues(): void
+    {
+        [$host, $friend, $game] = $this->startedGame();
+        $land = array_search(0, $game->state['owners'], true);
+        $this->actingAs($host)->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $land, 'count' => $game->state['reserve']]);
+        $this->actingAs($host)->post("/games/{$game->id}/act", ['action' => 'end_turn']);
+        $this->assertSame(1, $game->fresh()->state['turn']);
+
+        $this->actingAs($friend)->post("/games/{$game->id}/leave")->assertRedirect('/game');
+
+        $game->refresh();
+        $this->assertTrue($game->state['players'][1]['ai']);
+        $this->assertTrue($game->state['turn'] === 0 || $game->status === 'finished', 'the AI played the leaver\'s turn');
+    }
+
+    public function test_seats_are_renumbered_when_someone_leaves_the_waiting_room(): void
+    {
+        $host = User::factory()->create();
+        [$a, $b] = User::factory()->count(2)->create();
+        $game = $this->createGame($host, ['seats' => 3]);
+        $this->actingAs($a)->post("/join/{$game->invite_code}");
+        $this->actingAs($b)->post("/join/{$game->invite_code}");
+        $this->actingAs($a)->post("/games/{$game->id}/leave");
+
+        $this->actingAs($host)->post("/games/{$game->id}/start");
+        $game->refresh();
+
+        $this->assertSame([0, 1], $game->players->pluck('seat')->all());
+        $this->assertSame($b->name, $game->state['players'][1]['name']);
+        $this->actingAs($b)->get("/games/{$game->id}")->assertOk()->assertSee('(you)');
+    }
+
+    public function test_a_guest_seat_moves_to_the_account_on_sign_in(): void
+    {
+        $host = User::factory()->create();
+        $game = $this->createGame($host);
+        auth()->logout();
+        $this->flushSession();
+        $this->post("/join/{$game->invite_code}", ['name' => 'Soon Registered']);
+
+        $user = User::factory()->create(['password' => 'correct-horse-battery']);
+        $this->post('/login', ['email' => $user->email, 'password' => 'correct-horse-battery']);
+
+        $this->assertSame($user->id, $game->players()->where('seat', 1)->value('user_id'));
+    }
+
+    public function test_seat_limits_are_validated(): void
+    {
+        $host = User::factory()->create();
+        $this->actingAs($host)->post('/multiplayer', ['map' => 'world', 'seats' => 4, 'ai' => 3])->assertSessionHasErrors('ai');
+        $this->post('/multiplayer', ['map' => 'world', 'seats' => 1, 'ai' => 0])->assertSessionHasErrors('seats');
+        $this->assertSame(0, Game::count());
+    }
+}

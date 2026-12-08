@@ -22,11 +22,20 @@ class Ai
         $this->profile = self::PROFILES[$engine->difficulty()];
     }
 
+    /** Play out the rest of the turn from whatever phase it is in. */
     public function takeTurn(): void
     {
-        $this->reinforce();
-        $this->attack();
-        if (! $this->engine->isOver()) {
+        $e = $this->engine;
+        if ($e->state['phase'] === 'reinforce') {
+            $this->reinforce();
+        }
+        if ($e->state['phase'] === 'occupy') {
+            $e->occupy($e->state['armies'][$e->state['pending']['from']] - 1);
+        }
+        if ($e->state['phase'] === 'attack') {
+            $this->attack();
+        }
+        if ($e->state['phase'] === 'fortify') {
             $this->fortify();
         }
     }

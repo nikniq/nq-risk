@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\GameController;
+use App\Http\Controllers\MultiplayerController;
 use App\Http\Controllers\OAuthController;
 use App\Http\Middleware\EnsureVerifiedWhenSignedIn;
 use Illuminate\Support\Facades\Route;
@@ -45,4 +46,12 @@ Route::middleware(EnsureVerifiedWhenSignedIn::class)->group(function () {
     Route::get('/games/{game}', [GameController::class, 'show'])->name('games.show');
     Route::post('/games/{game}/act', [GameController::class, 'act'])->middleware('throttle:120,1')->name('games.act');
     Route::delete('/games/{game}', [GameController::class, 'destroy'])->name('games.destroy');
+    Route::get('/games/{game}/version', [GameController::class, 'version'])->middleware('throttle:120,1')->name('games.version');
+
+    Route::post('/multiplayer', [MultiplayerController::class, 'store'])->middleware('throttle:20,1')->name('multi.store');
+    Route::get('/join/{code}', [MultiplayerController::class, 'showJoin'])->name('multi.join');
+    Route::post('/join/{code}', [MultiplayerController::class, 'join'])->middleware('throttle:20,1')->name('multi.join.store');
+    Route::post('/games/{game}/start', [MultiplayerController::class, 'start'])->name('multi.start');
+    Route::post('/games/{game}/leave', [MultiplayerController::class, 'leave'])->name('multi.leave');
+    Route::post('/games/{game}/seats/{seat}/ai', [MultiplayerController::class, 'replaceWithAi'])->whereNumber('seat')->name('multi.ai');
 });

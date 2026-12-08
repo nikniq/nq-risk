@@ -37,9 +37,18 @@ class Engine
     }
 
     /** Build a fresh game with territories dealt randomly and starting armies spread out. */
-    public static function newGame(string $humanName, int $opponents, ?Closure $rng = null, string $difficulty = 'normal', string $map = Map::DEFAULT): self
+    /**
+     * @param  string|list<string>  $humans  one name (solo) or the human seats in order
+     * @param  int  $opponents  number of AI players
+     */
+    public static function newGame(string|array $humans, int $opponents, ?Closure $rng = null, string $difficulty = 'normal', string $map = Map::DEFAULT): self
     {
-        if ($opponents < 1 || $opponents > 4) {
+        $humans = array_values((array) $humans);
+        $count = count($humans) + $opponents;
+        if ($humans === [] || $count < 2 || $count > 5) {
+            throw new GameRuleException('A campaign needs 2 to 5 players.');
+        }
+        if ($opponents < 0 || (count($humans) === 1 && $opponents < 1)) {
             throw new GameRuleException('Choose between 1 and 4 opponents.');
         }
         if (! in_array($difficulty, self::DIFFICULTIES, true)) {
@@ -51,11 +60,13 @@ class Engine
         }
 
         $engine = new self(['map' => $map], $rng);
-        $count = $opponents + 1;
 
-        $players = [['name' => $humanName, 'ai' => false, 'color' => self::COLORS[0], 'alive' => true, 'cards' => []]];
-        for ($i = 1; $i < $count; $i++) {
-            $players[] = ['name' => self::AI_NAMES[$i - 1], 'ai' => true, 'color' => self::COLORS[$i], 'alive' => true, 'cards' => []];
+        $players = [];
+        foreach ($humans as $i => $name) {
+            $players[] = ['name' => $name, 'ai' => false, 'color' => self::COLORS[$i], 'alive' => true, 'cards' => []];
+        }
+        for ($i = 0; $i < $opponents; $i++) {
+            $players[] = ['name' => self::AI_NAMES[$i], 'ai' => true, 'color' => self::COLORS[count($players)], 'alive' => true, 'cards' => []];
         }
 
         $ids = $engine->shuffle($engine->map->ids());
@@ -99,7 +110,7 @@ class Engine
             'winner' => null,
             'log' => [],
             'seq' => 0,
-            'mark' => 0,
+            'marks' => [],
             'difficulty' => $difficulty,
         ];
 
@@ -119,6 +130,16 @@ class Engine
     public function isOver(): bool
     {
         return $this->state['winner'] !== null;
+    }
+
+    /** Hand a seat to the AI (e.g. a player who left). */
+    public function makeAi(int $seat): void
+    {
+        if (! isset($this->state['players'][$seat])) {
+            throw new GameRuleException('No such player.');
+        }
+        $this->state['players'][$seat]['ai'] = true;
+        $this->log("{$this->name($seat)} is now commanded by the AI.");
     }
 
     public function isHumanTurn(): bool
@@ -230,9 +251,9 @@ class Engine
     }
 
     /** Log entries written since the human last ended a turn (oldest first). */
-    public function sinceLastTurn(): array
+    public function sinceLastTurn(int $seat = 0): array
     {
-        $mark = $this->state['mark'] ?? PHP_INT_MAX;
+        $mark = $this->state['marks'][$seat] ?? ($seat === 0 ? ($this->state['mark'] ?? null) : null) ?? PHP_INT_MAX;
 
         return array_reverse(array_values(array_filter($this->state['log'], fn ($e) => ($e['seq'] ?? 0) > $mark)));
     }
@@ -416,7 +437,7 @@ class Engine
         $p = $this->current();
         if (! $this->state['players'][$p]['ai']) {
             // Everything logged after this point is news to the human next turn.
-            $this->state['mark'] = $this->state['seq'] ?? 0;
+            $this->state['marks'][$p] = $this->state['seq'] ?? 0;
         }
         if ($this->state['conquered']) {
             $this->drawCard($p);

@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Game;
+use App\Models\GamePlayer;
 use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Str;
 
@@ -32,6 +33,13 @@ class GuestPlayer
             ->whereNull('user_id')
             ->where('guest_token', $token)
             ->update(['user_id' => $userId, 'guest_token' => null]);
+
+        // Multiplayer seats too, unless the account already sits in that game.
+        GamePlayer::query()->whereNull('user_id')->where('guest_token', $token)->get()
+            ->each(function (GamePlayer $seat) use ($userId) {
+                $taken = GamePlayer::query()->where('game_id', $seat->game_id)->where('user_id', $userId)->exists();
+                $taken ?: $seat->update(['user_id' => $userId, 'guest_token' => null]);
+            });
 
         $session->forget(self::SESSION_KEY);
 

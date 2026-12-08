@@ -6,8 +6,9 @@ use App\Game\Engine;
 use App\Game\GameRuleException;
 use App\Game\Map;
 use App\Models\Game;
+use App\Support\GameAccess;
 use App\Support\GuestPlayer;
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +20,7 @@ class GameController extends Controller
     public function index(Request $request): View
     {
         return view('game.index', [
-            'games' => $this->ownedGames($request)->latest('updated_at')->limit(20)->get(),
+            'games' => (new GameAccess($request))->games()->with('players')->latest('updated_at')->limit(20)->get(),
             'maps' => Map::all(),
         ]);
     }
@@ -46,25 +47,38 @@ class GameController extends Controller
 
     public function show(Request $request, Game $game): View|RedirectResponse
     {
-        $this->authorizeGame($request, $game);
+        $access = new GameAccess($request);
+        abort_unless($access->canView($game), 404);
+        if ($game->isWaiting()) {
+            return view('game.room', [
+                'game' => $game,
+                'isHost' => $access->isHost($game),
+                'mySeat' => $access->seat($game),
+                'maps' => Map::all(),
+            ]);
+        }
         if ($game->isLegacy()) {
             return redirect()->route('game')->withErrors(['game' => "Campaign #{$game->id} was played on the old map and can't be continued. You can delete it from the lobby."]);
         }
         $engine = $game->engine();
+        $me = $access->seat($game);
 
         return view('game.show', [
             'game' => $game,
+            'me' => $me,
+            'isHost' => $access->isHost($game),
             'engine' => $engine,
             'state' => $engine->state,
             'map' => $engine->map,
-            'board' => $this->boardData($engine),
+            'board' => $this->boardData($engine, $me),
         ]);
     }
 
     public function act(Request $request, Game $game): RedirectResponse
     {
-        $this->authorizeGame($request, $game);
-        abort_if($game->isLegacy(), 410);
+        $seat = (new GameAccess($request))->seat($game);
+        abort_if($seat === null, 404);
+        abort_if($game->isLegacy() || $game->isWaiting(), 410);
         $ids = $game->engine()->map->ids();
         $territory = ['nullable', 'string', Rule::in($ids)];
 
@@ -83,11 +97,11 @@ class GameController extends Controller
         ]);
 
         try {
-            DB::transaction(function () use ($game, $data) {
+            DB::transaction(function () use ($game, $data, $seat) {
                 $game = Game::query()->lockForUpdate()->findOrFail($game->id);
                 $engine = $game->engine();
 
-                if (! $engine->isHumanTurn()) {
+                if (! $engine->isHumanTurn() || $engine->current() !== $seat) {
                     throw new GameRuleException('It is not your turn.');
                 }
 
@@ -119,21 +133,30 @@ class GameController extends Controller
 
     public function destroy(Request $request, Game $game): RedirectResponse
     {
-        $this->authorizeGame($request, $game);
+        abort_unless((new GameAccess($request))->isHost($game), 404);
         $game->delete();
 
         return redirect()->route('game')->with('status', 'Campaign abandoned.');
     }
 
+    /** Polled by open boards so they refresh when another player moves. */
+    public function version(Request $request, Game $game): JsonResponse
+    {
+        abort_unless((new GameAccess($request))->canView($game), 404);
+
+        return response()->json(['version' => $game->version, 'status' => $game->status]);
+    }
+
     /** Data the board script needs to offer only legal targets. */
-    private function boardData(Engine $engine): array
+    private function boardData(Engine $engine, ?int $me): array
     {
         $connected = [];
-        foreach ($engine->territoriesOf(0) as $t) {
+        foreach ($me === null ? [] : $engine->territoriesOf($me) as $t) {
             $connected[$t] = $engine->connected($t);
         }
 
         return [
+            'me' => $me,
             'phase' => $engine->state['phase'],
             'owners' => $engine->state['owners'],
             'adjacency' => $engine->map->adjacency(),
@@ -144,22 +167,5 @@ class GameController extends Controller
             'lastBattle' => $engine->state['last_roll'] ? [$engine->state['last_roll']['from'], $engine->state['last_roll']['to']] : null,
             'selection' => session('selection'),
         ];
-    }
-
-    private function ownedGames(Request $request): Builder
-    {
-        return $request->user()
-            ? Game::query()->where('user_id', $request->user()->id)
-            : Game::query()->whereNull('user_id')->where('guest_token', GuestPlayer::token($request->session()));
-    }
-
-    private function authorizeGame(Request $request, Game $game): void
-    {
-        $owns = $request->user()
-            ? $game->user_id === $request->user()->id
-            : $game->user_id === null && $game->guest_token !== null
-                && hash_equals($game->guest_token, (string) $request->session()->get(GuestPlayer::SESSION_KEY));
-
-        abort_unless($owns, 404);
     }
 }

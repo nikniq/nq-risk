@@ -8,12 +8,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class Game extends Model
 {
     use MassPrunable;
 
-    protected $fillable = ['user_id', 'guest_token', 'status', 'state'];
+    protected $fillable = ['user_id', 'guest_token', 'mode', 'invite_code', 'status', 'settings', 'state'];
 
     protected $hidden = ['guest_token'];
 
@@ -25,7 +27,7 @@ class Game extends Model
 
     protected function casts(): array
     {
-        return ['state' => 'array'];
+        return ['state' => 'array', 'settings' => 'array', 'version' => 'integer'];
     }
 
     public function user(): BelongsTo
@@ -33,10 +35,34 @@ class Game extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function players(): HasMany
+    {
+        return $this->hasMany(GamePlayer::class)->orderBy('seat');
+    }
+
+    public function isMultiplayer(): bool
+    {
+        return $this->mode === 'multi';
+    }
+
+    public function isWaiting(): bool
+    {
+        return $this->status === 'waiting';
+    }
+
+    public static function newInviteCode(): string
+    {
+        do {
+            $code = Str::upper(Str::random(8));
+        } while (static::query()->where('invite_code', $code)->exists());
+
+        return $code;
+    }
+
     /** Campaigns on a board that no longer exists cannot be played. */
     public function isLegacy(): bool
     {
-        return ! Map::has($this->state['map'] ?? Map::LEGACY);
+        return $this->state !== null && ! Map::has($this->state['map'] ?? Map::LEGACY);
     }
 
     public function engine(): Engine
@@ -48,7 +74,18 @@ class Game extends Model
     {
         $winner = $engine->state['winner'];
         $this->state = $engine->state;
-        $this->status = $winner === null ? 'active' : ($winner === 0 ? 'won' : 'lost');
+        $this->status = match (true) {
+            $winner === null => 'active',
+            $this->isMultiplayer() => 'finished',
+            default => $winner === 0 ? 'won' : 'lost',
+        };
+        $this->touchVersion();
+    }
+
+    /** Bump the version that waiting browsers poll for, and save. */
+    public function touchVersion(): void
+    {
+        $this->version = ($this->version ?? 0) + 1;
         $this->save();
     }
 }
