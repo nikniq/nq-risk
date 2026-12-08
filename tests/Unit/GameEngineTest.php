@@ -158,6 +158,48 @@ class GameEngineTest extends TestCase
         }
     }
 
+    public function test_every_difficulty_plays_to_completion(): void
+    {
+        foreach (Engine::DIFFICULTIES as $difficulty) {
+            $engine = Engine::newGame('Bot', 2, difficulty: $difficulty);
+            $engine->state['players'][0]['ai'] = true;
+            for ($i = 0; $i < 60 && ! $engine->isOver(); $i++) {
+                $engine->runAi();
+            }
+
+            $this->assertTrue($engine->isOver(), "$difficulty game did not finish");
+        }
+    }
+
+    public function test_unknown_difficulty_is_rejected(): void
+    {
+        $this->expectException(GameRuleException::class);
+        Engine::newGame('Tester', 1, difficulty: 'nightmare');
+    }
+
+    public function test_summary_lists_events_since_the_humans_last_turn(): void
+    {
+        $engine = Engine::newGame('Tester', 2);
+        $engine->place($engine->territoriesOf(0)[0], $engine->state['reserve']);
+        $engine->endTurn();
+        $engine->runAi();
+
+        $away = array_column($engine->sinceLastTurn(), 'text');
+        $this->assertNotEmpty($away);
+        $this->assertStringNotContainsString('Tester placed', implode(' ', $away));
+        $this->assertStringContainsString(Engine::AI_NAMES[0], implode(' ', $away));
+    }
+
+    public function test_region_owners(): void
+    {
+        $engine = $this->duel(attackers: 2, defenders: 1);
+
+        $owners = $engine->regionOwners();
+        $this->assertSame(0, $owners['verdan']);
+        $this->assertNull($owners['borealis']);
+        $this->assertNull($owners['austral']);
+    }
+
     /** Player 0 holds everything except Ironfjord and Dunesea, which player 1 holds. */
     private function duel(int $attackers, int $defenders): Engine
     {

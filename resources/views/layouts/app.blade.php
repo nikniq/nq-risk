@@ -60,6 +60,7 @@
                     <span class="small">{{ auth()->user()->name }}</span>
                     <form method="POST" action="{{ route('logout') }}">@csrf<button class="button" type="submit">Sign out</button></form>
                 @else
+                    <a href="{{ route('game') }}">Play</a>
                     <a href="{{ route('login') }}">Sign in</a>
                     <a class="button primary" href="{{ route('register') }}">Create account</a>
                 @endauth

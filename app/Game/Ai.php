@@ -8,9 +8,19 @@ namespace App\Game;
  */
 class Ai
 {
-    private const MAX_ATTACKS = 40;
+    /** Per difficulty: margin needed to attack, attack budget, whether it fortifies and hunts bonuses. */
+    private const PROFILES = [
+        'easy' => ['margin' => 3, 'attacks' => 6, 'fortify' => false, 'hunt' => false],
+        'normal' => ['margin' => 1, 'attacks' => 40, 'fortify' => true, 'hunt' => false],
+        'hard' => ['margin' => 1, 'attacks' => 60, 'fortify' => true, 'hunt' => true],
+    ];
 
-    public function __construct(private Engine $engine) {}
+    private array $profile;
+
+    public function __construct(private Engine $engine)
+    {
+        $this->profile = self::PROFILES[$engine->difficulty()];
+    }
 
     public function takeTurn(): void
     {
@@ -40,7 +50,7 @@ class Ai
         $e = $this->engine;
         $p = $e->current();
 
-        for ($i = 0; $i < self::MAX_ATTACKS && $e->state['phase'] === 'attack'; $i++) {
+        for ($i = 0; $i < $this->profile['attacks'] && $e->state['phase'] === 'attack'; $i++) {
             $target = $this->bestTarget($p);
             if (! $target) {
                 break;
@@ -67,6 +77,12 @@ class Ai
         $e = $this->engine;
         $p = $e->current();
         $best = null;
+
+        if (! $this->profile['fortify']) {
+            $e->endTurn();
+
+            return;
+        }
 
         foreach ($e->territoriesOf($p) as $t) {
             $spare = $e->state['armies'][$t] - 1;
@@ -122,7 +138,7 @@ class Ai
                     continue;
                 }
                 $score = $mine - $e->state['armies'][$n] + $this->regionPull($n, $p);
-                if ($mine > $e->state['armies'][$n] + 1 && $score > $bestScore) {
+                if ($mine > $e->state['armies'][$n] + $this->profile['margin'] && $score > $bestScore) {
                     [$best, $bestScore] = [[$t, $n], $score];
                 }
             }
@@ -135,9 +151,16 @@ class Ai
     private function regionPull(string $territory, int $p): int
     {
         $region = Map::regionTerritories(Map::TERRITORIES[$territory]['region']);
-        $owned = count(array_filter($region, fn ($t) => $this->engine->state['owners'][$t] === $p));
+        $owners = array_map(fn ($t) => $this->engine->state['owners'][$t], $region);
+        $owned = count(array_filter($owners, fn ($o) => $o === $p));
+        $pull = intdiv($owned * 4, count($region));
 
-        return intdiv($owned * 4, count($region));
+        // Hard AI goes out of its way to break anyone else's region bonus.
+        if ($this->profile['hunt'] && count(array_unique($owners)) === 1 && $owners[0] !== $p) {
+            $pull += 4 + Map::REGIONS[Map::TERRITORIES[$territory]['region']]['bonus'];
+        }
+
+        return $pull;
     }
 
     private function bordersEnemy(string $territory, int $p): bool

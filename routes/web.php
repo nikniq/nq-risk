@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\OAuthController;
+use App\Http\Middleware\EnsureVerifiedWhenSignedIn;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -37,7 +38,8 @@ Route::middleware('auth')->group(function () {
         ->name('verification.send');
 });
 
-Route::middleware(['auth', 'verified'])->group(function () {
+// Open to guests; signed-in users must be verified.
+Route::middleware(EnsureVerifiedWhenSignedIn::class)->group(function () {
     Route::get('/game', [GameController::class, 'index'])->name('game');
     Route::post('/games', [GameController::class, 'store'])->middleware('throttle:20,1')->name('games.store');
     Route::get('/games/{game}', [GameController::class, 'show'])->name('games.show');

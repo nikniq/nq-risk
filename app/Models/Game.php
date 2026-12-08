@@ -3,12 +3,24 @@
 namespace App\Models;
 
 use App\Game\Engine;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Game extends Model
 {
-    protected $fillable = ['user_id', 'status', 'state'];
+    use MassPrunable;
+
+    protected $fillable = ['user_id', 'guest_token', 'status', 'state'];
+
+    protected $hidden = ['guest_token'];
+
+    /** Guest campaigns untouched for 30 days are deleted by model:prune. */
+    public function prunable(): Builder
+    {
+        return static::query()->whereNull('user_id')->where('updated_at', '<', now()->subDays(30));
+    }
 
     protected function casts(): array
     {

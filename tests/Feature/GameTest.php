@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Game;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class GameTest extends TestCase
@@ -16,6 +17,84 @@ class GameTest extends TestCase
         $user = User::factory()->unverified()->create();
 
         $this->actingAs($user)->post('/games', ['opponents' => 2])->assertRedirect('/email/verify');
+    }
+
+    public function test_guests_can_start_and_play_a_game(): void
+    {
+        $this->get('/')->assertSee('Play now');
+        $this->get('/game')->assertOk()->assertSee('playing as a guest');
+
+        $this->post('/games', ['opponents' => 1])->assertRedirect();
+        $game = Game::firstOrFail();
+        $this->assertNull($game->user_id);
+        $this->assertNotNull($game->guest_token);
+
+        $this->get("/games/{$game->id}")->assertOk()->assertSee('Guest campaign');
+        $territory = array_search(0, $game->state['owners'], true);
+        $this->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $territory, 'count' => $game->state['reserve']])
+            ->assertRedirect("/games/{$game->id}");
+        $this->assertSame('attack', $game->fresh()->state['phase']);
+        $this->get('/game')->assertSee("Campaign #{$game->id}");
+    }
+
+    public function test_guests_cannot_open_another_guests_game(): void
+    {
+        $this->post('/games', ['opponents' => 1]);
+        $game = Game::firstOrFail();
+
+        $this->flushSession();
+        $this->get("/games/{$game->id}")->assertNotFound();
+        $this->post("/games/{$game->id}/act", ['action' => 'end_turn'])->assertNotFound();
+        $this->get('/game')->assertDontSee("Campaign #{$game->id}");
+    }
+
+    public function test_signed_in_users_cannot_open_guest_games(): void
+    {
+        $this->post('/games', ['opponents' => 1]);
+        $game = Game::firstOrFail();
+        $this->flushSession();
+
+        $this->actingAs(User::factory()->create())->get("/games/{$game->id}")->assertNotFound();
+    }
+
+    public function test_guest_games_move_to_the_account_on_sign_in(): void
+    {
+        $user = User::factory()->create(['password' => 'correct-horse-battery']);
+        $this->post('/games', ['opponents' => 1]);
+        $game = Game::firstOrFail();
+
+        $this->post('/login', ['email' => $user->email, 'password' => 'correct-horse-battery'])->assertRedirect();
+
+        $this->assertSame($user->id, $game->fresh()->user_id);
+        $this->assertNull($game->fresh()->guest_token);
+        $this->get("/games/{$game->id}")->assertOk();
+    }
+
+    public function test_guest_games_move_to_a_new_account_on_registration(): void
+    {
+        Notification::fake();
+        $this->post('/games', ['opponents' => 1]);
+        $game = Game::firstOrFail();
+
+        $this->post('/register', [
+            'name' => 'Newcomer', 'email' => 'new@example.com',
+            'password' => 'correct-horse-battery', 'password_confirmation' => 'correct-horse-battery',
+        ]);
+
+        $this->assertSame(User::where('email', 'new@example.com')->value('id'), $game->fresh()->user_id);
+    }
+
+    public function test_stale_guest_games_are_pruned_but_account_games_are_kept(): void
+    {
+        $this->post('/games', ['opponents' => 1]);
+        $guest = Game::firstOrFail();
+        $owned = Game::create(['user_id' => User::factory()->create()->id, 'status' => 'active', 'state' => $guest->state]);
+        Game::query()->update(['updated_at' => now()->subDays(31)]);
+
+        $this->artisan('model:prune', ['--model' => Game::class])->assertSuccessful();
+
+        $this->assertModelMissing($guest);
+        $this->assertModelExists($owned);
     }
 
     public function test_verified_user_can_start_and_play_a_game(): void
@@ -66,6 +145,17 @@ class GameTest extends TestCase
         $intruder = User::factory()->create();
         $this->actingAs($intruder)->get("/games/{$game->id}")->assertNotFound();
         $this->actingAs($intruder)->post("/games/{$game->id}/act", ['action' => 'end_turn'])->assertNotFound();
+    }
+
+    public function test_difficulty_is_stored_and_shown(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/games', ['opponents' => 1, 'difficulty' => 'hard']);
+        $game = Game::firstOrFail();
+
+        $this->assertSame('hard', $game->state['difficulty']);
+        $this->get("/games/{$game->id}")->assertOk()->assertSee('Hard')->assertSee('Regions');
+        $this->post('/games', ['opponents' => 1, 'difficulty' => 'nightmare'])->assertSessionHasErrors('difficulty');
     }
 
     public function test_lobby_lists_campaigns(): void

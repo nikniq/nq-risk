@@ -4,9 +4,12 @@
 
 @section('content')
 <div class="eyebrow">Command center</div>
-<h1>Welcome, {{ auth()->user()->name }}.</h1>
+<h1>Welcome, {{ auth()->user()?->name ?? 'Commander' }}.</h1>
 <p>Conquer all 24 territories of the Shattered Realms. Hold a whole region at the start of your turn for bonus armies.</p>
 
+@guest
+    <div class="status" style="margin-bottom: 14px">You're playing as a guest. Your campaigns live in this browser session — <a href="{{ route('register') }}">create an account</a> or <a href="{{ route('login') }}">sign in</a> to keep them.</div>
+@endguest
 @if (session('status'))<div class="status">{{ session('status') }}</div>@endif
 @if ($errors->any())<div class="errors"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
@@ -23,6 +26,14 @@
                     @endforeach
                 </select>
             </div>
+            <div class="field">
+                <label for="difficulty">Difficulty</label>
+                <select id="difficulty" name="difficulty" class="select">
+                    <option value="easy">Easy — cautious, never regroups</option>
+                    <option value="normal" selected>Normal</option>
+                    <option value="hard">Hard — relentless, breaks your region bonuses</option>
+                </select>
+            </div>
             <button class="button primary" type="submit">Start campaign</button>
         </form>
     </article>
@@ -31,7 +42,7 @@
         @forelse ($games as $g)
             <div class="campaign-row">
                 <a href="{{ route('games.show', $g) }}">Campaign #{{ $g->id }}</a>
-                <span class="small">{{ ucfirst($g->status) }} · round {{ $g->state['round'] }} · {{ count($g->state['players']) }} players · {{ $g->updated_at->diffForHumans() }}</span>
+                <span class="small">{{ ucfirst($g->status) }} · {{ ucfirst($g->state['difficulty'] ?? 'normal') }} · round {{ $g->state['round'] }} · {{ count($g->state['players']) }} players · {{ $g->updated_at->diffForHumans() }}</span>
             </div>
         @empty
             <span class="small">No campaigns yet. Start one to deploy your armies.</span>

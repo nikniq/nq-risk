@@ -11,6 +11,12 @@
     .map .node circle { stroke: #0008; stroke-width: 3; }
     .map .node.sel-from circle { stroke: #fff; stroke-width: 4; }
     .map .node.sel-to circle { stroke: #ff6b57; stroke-width: 4; stroke-dasharray: 5 3; }
+    .map.picking .node { opacity: .35; transition: opacity .15s; }
+    .map.picking .node.target, .map.picking .node.sel-from, .map.picking .node.sel-to { opacity: 1; }
+    .map .node.target circle:first-child { stroke: #fff8; stroke-width: 3; stroke-dasharray: 3 3; }
+    .away { border-color: #d3b86e55; }
+    .away ul { margin: 0; padding-left: 18px; font-size: 13px; color: #d6d7ce; max-height: 180px; overflow: auto; }
+    .region-row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
     .map text { pointer-events: none; font-family: inherit; }
     .map .count { font-weight: 800; font-size: 15px; fill: #111; text-anchor: middle; dominant-baseline: central; }
     .map .label { font-size: 11px; fill: #d6d7ce; text-anchor: middle; }
@@ -44,7 +50,7 @@
     $hand = $state['players'][$me]['cards'];
 @endphp
 
-<div class="eyebrow">Campaign #{{ $game->id }} · Round {{ $state['round'] }}</div>
+<div class="eyebrow">Campaign #{{ $game->id }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}</div>
 
 @if ($state['winner'] !== null)
     <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }}" style="margin: 12px 0">
@@ -52,11 +58,14 @@
         <a href="{{ route('game') }}">Back to lobby</a>
     </div>
 @endif
+@guest
+    <p class="small" style="margin: 6px 0">Guest campaign · <a href="{{ route('register') }}">create an account</a> or <a href="{{ route('login') }}">sign in</a> to keep it.</p>
+@endguest
 @if ($errors->any())<div class="errors" style="margin: 12px 0"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
 <div class="game">
     <div>
-        <svg class="map" viewBox="0 0 1000 620" role="img" aria-label="Campaign map">
+        <svg class="map" id="map" viewBox="0 0 1000 620" role="img" aria-label="Campaign map">
             @foreach ($map::BORDERS as [$a, $b])
                 <line x1="{{ $map::TERRITORIES[$a]['x'] }}" y1="{{ $map::TERRITORIES[$a]['y'] }}" x2="{{ $map::TERRITORIES[$b]['x'] }}" y2="{{ $map::TERRITORIES[$b]['y'] }}" />
             @endforeach
@@ -82,16 +91,13 @@
     </div>
 
     <aside>
-        <div class="panel">
-            <h3>Players</h3>
-            @foreach ($state['players'] as $i => $pl)
-                <div class="player {{ $pl['alive'] ? '' : 'dead' }}">
-                    <span class="swatch" style="background: {{ $pl['color'] }}"></span>
-                    <span>{{ $pl['name'] }}{{ $i === $state['turn'] && $state['winner'] === null ? ' ◂' : '' }}</span>
-                    <span class="small" style="margin-left:auto">{{ count($engine->territoriesOf($i)) }} terr · {{ count($pl['cards']) }} cards</span>
-                </div>
-            @endforeach
-        </div>
+        @php $away = $engine->sinceLastTurn(); @endphp
+        @if ($myTurn && $away !== [] && $state['round'] > 1)
+            <div class="panel away">
+                <h3>While you were away</h3>
+                <ul>@foreach ($away as $entry)<li>{{ $entry['text'] }}</li>@endforeach</ul>
+            </div>
+        @endif
 
         @if ($myTurn)
             <div class="panel">
@@ -178,6 +184,27 @@
         @endif
 
         <div class="panel">
+            <h3>Players</h3>
+            @foreach ($state['players'] as $i => $pl)
+                <div class="player {{ $pl['alive'] ? '' : 'dead' }}">
+                    <span class="swatch" style="background: {{ $pl['color'] }}"></span>
+                    <span>{{ $pl['name'] }}{{ $i === $state['turn'] && $state['winner'] === null ? ' ◂' : '' }}</span>
+                    <span class="small" style="margin-left:auto">{{ count($engine->territoriesOf($i)) }} terr · {{ count($pl['cards']) }} cards</span>
+                </div>
+            @endforeach
+        </div>
+
+        <div class="panel">
+            <h3>Regions</h3>
+            @foreach ($engine->regionOwners() as $key => $holder)
+                <div class="region-row">
+                    <span style="color: {{ $map::REGIONS[$key]['color'] }}">{{ $map::REGIONS[$key]['name'] }} (+{{ $map::REGIONS[$key]['bonus'] }})</span>
+                    <span class="small">{{ $holder === null ? 'contested' : $engine->name($holder) }}</span>
+                </div>
+            @endforeach
+        </div>
+
+        <div class="panel">
             <h3>Your cards ({{ count($hand) }}) · next set = {{ $engine->tradeValue() }}</h3>
             @if ($hand === [])
                 <span class="small">Conquer a territory to earn a card.</span>
@@ -207,29 +234,73 @@
 </div>
 
 <script>
+    window.board = @json($board);
     (() => {
-        const pick = (slot, id) => {
-            const select = document.querySelector(`select[data-pick="${slot}"]`);
-            if (!select || ![...select.options].some(o => o.value === id)) return false;
-            select.value = id;
-            document.querySelectorAll(`.node.sel-${slot}`).forEach(n => n.classList.remove(`sel-${slot}`));
-            document.querySelector(`.node[data-id="${id}"]`).classList.add(`sel-${slot}`);
+        const { phase, owners, adjacency, connected } = window.board;
+        const map = document.getElementById('map');
+        const fromSelect = document.querySelector('select[data-pick="from"]');
+        const toSelect = document.querySelector('select[data-pick="to"]');
+        const node = id => document.querySelector(`.node[data-id="${id}"]`);
+        const mark = (cls, id) => {
+            document.querySelectorAll(`.node.${cls}`).forEach(n => n.classList.remove(cls));
+            if (id) node(id)?.classList.add(cls);
+        };
+
+        // Legal destinations for the chosen source in the current phase.
+        const targetsFor = from => {
+            if (phase === 'attack') return adjacency[from].filter(t => owners[t] !== 0);
+            if (phase === 'fortify') return connected[from] || [];
+            return [];
+        };
+
+        const setFrom = id => {
+            if (!fromSelect || ![...fromSelect.options].some(o => o.value === id)) return false;
+            fromSelect.value = id;
+            mark('sel-from', id);
+            if (!toSelect) return true;
+
+            const targets = targetsFor(id);
+            document.querySelectorAll('.node.target').forEach(n => n.classList.remove('target'));
+            targets.forEach(t => node(t)?.classList.add('target'));
+            map.classList.toggle('picking', true);
+
+            let firstValid = null;
+            [...toSelect.options].forEach(o => {
+                o.hidden = o.disabled = !targets.includes(o.value);
+                if (!o.disabled && firstValid === null) firstValid = o.value;
+            });
+            if (toSelect.selectedOptions[0]?.disabled || !toSelect.value) toSelect.value = firstValid ?? '';
+            mark('sel-to', toSelect.value);
+            toSelect.closest('form').querySelector('button[type=submit]').disabled = firstValid === null;
             return true;
         };
-        let next = 'from';
-        document.querySelectorAll('.node').forEach(node => {
+
+        const setTo = id => {
+            const option = toSelect && [...toSelect.options].find(o => o.value === id && !o.disabled);
+            if (!option) return false;
+            toSelect.value = id;
+            mark('sel-to', id);
+            return true;
+        };
+
+        document.querySelectorAll('.node').forEach(n => {
             const choose = () => {
-                const id = node.dataset.id;
-                const mine = node.dataset.owner === '0';
-                // Own territory goes to "from" unless we're picking a fortify destination.
-                if (next === 'to' && pick('to', id)) { next = 'from'; return; }
-                if (mine && pick('from', id)) { next = 'to'; return; }
-                pick('to', id);
+                const id = n.dataset.id;
+                // A legal target wins; otherwise an own territory becomes the new source.
+                if (fromSelect && fromSelect.value !== id && setTo(id)) return;
+                setFrom(id);
             };
-            node.addEventListener('click', choose);
-            node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
+            n.addEventListener('click', choose);
+            n.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } });
         });
-        document.querySelectorAll('select[data-pick]').forEach(s => s.addEventListener('change', () => pick(s.dataset.pick, s.value)));
+        fromSelect?.addEventListener('change', () => setFrom(fromSelect.value));
+        toSelect?.addEventListener('change', () => mark('sel-to', toSelect.value));
+        if (fromSelect && toSelect) {
+            [...fromSelect.options].forEach(o => { o.hidden = o.disabled = targetsFor(o.value).length === 0; });
+            fromSelect.value = [...fromSelect.options].find(o => !o.disabled)?.value ?? '';
+        }
+        if (fromSelect?.value) setFrom(fromSelect.value);
+        else if (toSelect) toSelect.closest('form').querySelector('button[type=submit]').disabled = true;
     })();
 </script>
 @endsection

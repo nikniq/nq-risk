@@ -23,7 +23,9 @@ class Engine
     /** Starting armies per player, keyed by player count. */
     public const STARTING_ARMIES = [2 => 30, 3 => 25, 4 => 20, 5 => 17];
 
-    public const LOG_LIMIT = 60;
+    public const LOG_LIMIT = 80;
+
+    public const DIFFICULTIES = ['easy', 'normal', 'hard'];
 
     /** @var Closure(int, int): int */
     private Closure $rng;
@@ -34,10 +36,13 @@ class Engine
     }
 
     /** Build a fresh game with territories dealt randomly and starting armies spread out. */
-    public static function newGame(string $humanName, int $opponents, ?Closure $rng = null): self
+    public static function newGame(string $humanName, int $opponents, ?Closure $rng = null, string $difficulty = 'normal'): self
     {
         if ($opponents < 1 || $opponents > 4) {
             throw new GameRuleException('Choose between 1 and 4 opponents.');
+        }
+        if (! in_array($difficulty, self::DIFFICULTIES, true)) {
+            throw new GameRuleException('Unknown difficulty.');
         }
 
         $engine = new self([], $rng);
@@ -87,6 +92,9 @@ class Engine
             'last_roll' => null,
             'winner' => null,
             'log' => [],
+            'seq' => 0,
+            'mark' => 0,
+            'difficulty' => $difficulty,
         ];
 
         $engine->log('The campaign begins.');
@@ -200,6 +208,31 @@ class Engine
         unset($seen[$from]);
 
         return array_keys($seen);
+    }
+
+    public function difficulty(): string
+    {
+        return $this->state['difficulty'] ?? 'normal';
+    }
+
+    /** Log entries written since the human last ended a turn (oldest first). */
+    public function sinceLastTurn(): array
+    {
+        $mark = $this->state['mark'] ?? PHP_INT_MAX;
+
+        return array_reverse(array_values(array_filter($this->state['log'], fn ($e) => ($e['seq'] ?? 0) > $mark)));
+    }
+
+    /** Owner of each region, or null when it is split. */
+    public function regionOwners(): array
+    {
+        $owners = [];
+        foreach (array_keys(Map::REGIONS) as $key) {
+            $holders = array_unique(array_map(fn ($t) => $this->state['owners'][$t], Map::regionTerritories($key)));
+            $owners[$key] = count($holders) === 1 ? reset($holders) : null;
+        }
+
+        return $owners;
     }
 
     // ---------------------------------------------------------------- actions
@@ -331,6 +364,10 @@ class Engine
         }
 
         $p = $this->current();
+        if (! $this->state['players'][$p]['ai']) {
+            // Everything logged after this point is news to the human next turn.
+            $this->state['mark'] = $this->state['seq'] ?? 0;
+        }
         if ($this->state['conquered']) {
             $this->drawCard($p);
         }
@@ -513,7 +550,8 @@ class Engine
 
     private function log(string $message): void
     {
-        array_unshift($this->state['log'], ['round' => $this->state['round'] ?? 1, 'text' => $message]);
+        $this->state['seq'] = ($this->state['seq'] ?? 0) + 1;
+        array_unshift($this->state['log'], ['seq' => $this->state['seq'], 'round' => $this->state['round'] ?? 1, 'text' => $message]);
         $this->state['log'] = array_slice($this->state['log'], 0, self::LOG_LIMIT);
     }
 }

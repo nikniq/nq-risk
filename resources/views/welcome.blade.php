@@ -8,7 +8,8 @@
     <h1>Every move<br>changes the map.</h1>
     <p>A turn-based strategy game inspired by classic territorial conquest. Build your command, make alliances, and choose where to advance.</p>
     <div class="actions">
-        <a class="button primary" href="{{ route('register') }}">Create your command</a>
+        <a class="button primary" href="{{ route('game') }}">Play now — no account needed</a>
+        <a class="button" href="{{ route('register') }}">Create your command</a>
         <a class="button" href="{{ route('login') }}">Sign in</a>
     </div>
 </section>
