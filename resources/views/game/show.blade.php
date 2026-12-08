@@ -13,12 +13,12 @@
     .map line.border { stroke: #f0eee355; stroke-width: 2.5; }
     .map line.sea { stroke: #9cc3e855; stroke-width: 2.5; stroke-dasharray: 8 7; }
     .map .node { cursor: pointer; }
-    .map .node circle { stroke: #0008; stroke-width: 3; }
-    .map .node.sel-from circle { stroke: #fff; stroke-width: 4; }
-    .map .node.sel-to circle { stroke: #ff6b57; stroke-width: 4; stroke-dasharray: 5 3; }
+    .map .piece { stroke: #0009; stroke-width: 3; stroke-linejoin: round; }
+    .map .node.sel-from .piece { stroke: #fff; stroke-width: 5; }
+    .map .node.sel-to .piece { stroke: #ff6b57; stroke-width: 5; stroke-dasharray: 6 4; }
     .map.picking .node { opacity: .35; transition: opacity .15s; }
     .map.picking .node.target, .map.picking .node.sel-from, .map.picking .node.sel-to { opacity: 1; }
-    .map .node.target circle:first-child { stroke: #fff8; stroke-width: 3; stroke-dasharray: 3 3; }
+    .map .node.target .piece { stroke: #fff; stroke-width: 3; stroke-dasharray: 4 3; }
     .away { border-color: #d3b86e55; }
     .away ul { margin: 0; padding-left: 18px; font-size: 13px; color: #d6d7ce; max-height: 180px; overflow: auto; }
     .js .no-js, .js-only { display: none; } .js .js-only { display: block; }
@@ -27,12 +27,14 @@
     .odds { margin: 8px 0 2px; font-size: 14px; color: #d6d7ce; min-height: 20px; }
     .odds b { color: #f1d991; }
     .map .badge { font-size: 20px; font-weight: 800; fill: #f1d991; paint-order: stroke; stroke: #0b1826; stroke-width: 5px; pointer-events: none; }
-    .map .node.battle circle:nth-child(2) { stroke: #ff6b57 !important; stroke-width: 6; animation: pulse 1.2s ease-in-out 3; }
+    .map .node.battle .ring { stroke: #ff6b57 !important; stroke-width: 6; animation: pulse 1.2s ease-in-out 3; }
     @keyframes pulse { 50% { stroke-opacity: .2; } }
+    .turnbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .turnbar .button { min-height: 34px; }
     .link-button { background: none; border: 0; color: #d3b86e; cursor: pointer; font: inherit; font-size: 12px; padding: 0 0 0 6px; }
     .region-row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
     .map text { pointer-events: none; font-family: inherit; }
-    .map .count { font-weight: 800; font-size: 24px; fill: #111; text-anchor: middle; dominant-baseline: central; }
+    .map .count { font-weight: 800; font-size: 24px; text-anchor: middle; dominant-baseline: central; }
     .map .label { font-size: 19px; fill: #e8e6da; text-anchor: middle; paint-order: stroke; stroke: #0b1826; stroke-width: 4px; }
     .map .region { font-size: 30px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; opacity: .7; paint-order: stroke; stroke: #0b1826; stroke-width: 5px; }
     .panel { padding: 18px; border: 1px solid #ffffff1c; border-radius: 12px; background: #171d19e8; margin-bottom: 14px; }
@@ -50,7 +52,13 @@
     .dice.a { background: #c0533f; } .dice.d { background: #4f86c6; }
     .cardlist label { display: flex; gap: 8px; font-weight: 500; margin: 4px 0; }
     .cardlist input { width: auto; }
-    @media (max-width: 900px) { .game { grid-template-columns: 1fr; } }
+    @media (max-width: 900px) {
+        .game { grid-template-columns: 1fr; }
+        /* Keep pieces big enough to tap: the map scrolls sideways instead of shrinking. */
+        .game > * { min-width: 0; }
+        .map-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 14px; }
+        .map { min-width: 960px; }
+    }
 </style>
 @endpush
 
@@ -72,17 +80,41 @@
         {{ $state['winner'] === $me ? 'Victory! The world is yours.' : $engine->name($state['winner']).' has conquered the world. Defeat.' }}
         <a href="{{ route('game') }}">Back to lobby</a>
     </div>
+    <section class="panel" style="margin-bottom: 18px">
+        <h3>Campaign report</h3>
+        @include('game._report')
+    </section>
 @endif
 @guest
     <p class="small" style="margin: 6px 0">Guest campaign · <a href="{{ route('register') }}">create an account</a> or <a href="{{ route('login') }}">sign in</a> to keep it.</p>
 @endguest
-@if (! $myTurn && $state['winner'] === null)
-    <div class="status" style="margin: 12px 0" id="waiting">Waiting for {{ $engine->name($state['turn']) }} to move… this page updates automatically.</div>
+@php
+    $limit = $multi ? (int) ($game->settings['turn_minutes'] ?? 0) : 0;
+    $deadline = $limit ? ($state['turn_started_at'] ?? time()) + $limit * 60 : null;
+    $eliminated = ! $state['players'][$me]['alive'] && $state['winner'] === null;
+@endphp
+@if ($eliminated)
+    <div class="errors" style="margin: 12px 0">You were eliminated{{ isset($state['stats'][$me]['out_round']) ? ' in round '.$state['stats'][$me]['out_round'] : '' }}. {{ $multi ? 'You can keep watching the campaign.' : '' }} <a href="{{ route('game') }}">Back to lobby</a></div>
+    <section class="panel" style="margin-bottom: 18px"><h3>Campaign report</h3>@include('game._report')</section>
+@elseif (! $myTurn && $state['winner'] === null && $game->status === 'active')
+    <div class="status turnbar" style="margin: 12px 0" id="waiting">
+        <span>Waiting for {{ $engine->name($state['turn']) }} to move… this page updates automatically.
+            @if ($deadline)<span class="small" data-deadline="{{ $deadline }}"></span>@endif
+        </span>
+        @if ($deadline)
+            <form method="POST" action="{{ route('multi.skip', $game) }}" id="skip-form" hidden>
+                @csrf <button class="button" type="submit">Let the AI play their turn</button>
+            </form>
+        @endif
+    </div>
+@elseif ($myTurn && $deadline)
+    <div class="status turnbar" style="margin: 12px 0">Your turn. <span class="small" data-deadline="{{ $deadline }}"></span></div>
 @endif
 @if ($errors->any())<div class="errors" style="margin: 12px 0"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
 <div class="game">
     <div>
+        <div class="map-wrap">
         <svg class="map" id="map" viewBox="0 0 {{ $map->width }} {{ $map->height }}" role="img" aria-label="{{ $map->name }} campaign map">
             @for ($gx = 0; $gx <= $map->width; $gx += 168)<line class="grid" x1="{{ $gx }}" y1="0" x2="{{ $gx }}" y2="{{ $map->height }}" />@endfor
             @for ($gy = 22; $gy <= $map->height; $gy += 168)<line class="grid" x1="0" y1="{{ $gy }}" x2="{{ $map->width }}" y2="{{ $gy }}" />@endfor
@@ -109,14 +141,15 @@
             @endforeach
             @foreach ($map->territories as $id => $t)
                 @php $owner = $state['owners'][$id]; @endphp
-                <g class="node" data-id="{{ $id }}" data-owner="{{ $owner }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $state['armies'][$id] }} armies">
-                    <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="26" fill="{{ $state['players'][$owner]['color'] }}" />
-                    <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="31" fill="none" stroke="{{ $map->regions[$t['region']]['color'] }}" stroke-width="4" style="stroke-dasharray:none" />
-                    <text class="count" x="{{ $t['x'] }}" y="{{ $t['y'] }}">{{ $state['armies'][$id] }}</text>
+                <g class="node" data-id="{{ $id }}" data-owner="{{ $owner }}" data-x="{{ $t['x'] }}" data-y="{{ $t['y'] }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $state['armies'][$id] }} armies">
+                    <circle class="ring" cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="35" fill="none" stroke="{{ $map->regions[$t['region']]['color'] }}" stroke-width="4" />
+                    {!! App\Game\Pieces::svg($owner, $t['x'], $t['y'], 26) !!}
+                    <text class="count" x="{{ $t['x'] }}" y="{{ $t['y'] }}" fill="{{ App\Game\Pieces::ink($owner) }}">{{ $state['armies'][$id] }}</text>
                     <text class="label" x="{{ $t['x'] }}" y="{{ $t['y'] + 52 }}">{{ $t['name'] }}</text>
                 </g>
             @endforeach
         </svg>
+        </div>
         <p class="small">
             @switch($myTurn ? $phase : 'wait')
                 @case('reinforce') Click your territories to queue armies — Shift+click places everything left, Alt+click removes one. Then confirm. @break
@@ -126,6 +159,12 @@
                 @default Waiting for the campaign to continue.
             @endswitch
         </p>
+        @if ($state['winner'] === null && count($state['history'] ?? []) >= 2)
+            <details class="panel">
+                <summary style="cursor:pointer;font-weight:700">Campaign report — territories by round and battle stats</summary>
+                @include('game._report')
+            </details>
+        @endif
     </div>
 
     <aside>
@@ -147,7 +186,7 @@
                     <p class="small" style="margin:4px 0 8px">{{ $bd['territories'] }} territories → {{ $bd['base'] }}@foreach ($bd['regions'] as $region => $bonus) · {{ $region }} +{{ $bonus }}@endforeach</p>
                     @if (count($hand) >= 5)<div class="errors" style="margin-bottom:8px">You hold {{ count($hand) }} cards — trade a set before placing.</div>@endif
                     <div id="queue" class="js-only">
-                        <p class="small" style="margin:0">Click your territories to add armies (Shift+click: all remaining, Alt+click: remove one).</p>
+                        <p class="small" style="margin:0">Tap your territories to add one army each. Use “all here” or −1 in the list, or Shift/Alt+click.</p>
                         <ul id="queue-list" class="queue"></ul>
                         <form method="POST" action="{{ route('games.act', $game) }}" id="queue-form">
                             @csrf <input type="hidden" name="action" value="place_many">
@@ -242,7 +281,7 @@
             <h3>Players</h3>
             @foreach ($state['players'] as $i => $pl)
                 <div class="player {{ $pl['alive'] ? '' : 'dead' }}">
-                    <span class="swatch" style="background: {{ $pl['color'] }}"></span>
+                    {!! App\Game\Pieces::icon($i, 16) !!}
                     <span>{{ $pl['name'] }}{{ $i === $me ? ' (you)' : '' }}{{ $pl['ai'] ? ' · AI' : '' }}{{ $i === $state['turn'] && $state['winner'] === null ? ' ◂' : '' }}</span>
                     @if ($multi && $isHost && $i !== $me && ! $pl['ai'] && $pl['alive'] && $state['winner'] === null)
                         <form method="POST" action="{{ route('multi.ai', [$game, $i]) }}" onsubmit="return confirm('Hand {{ e($pl['name']) }}\'s seat to the AI?')">
@@ -371,15 +410,18 @@
             form.querySelectorAll('input[name^="placements"]').forEach(i => i.remove());
             Object.entries(queue).forEach(([id, n]) => {
                 const li = document.createElement('li');
-                li.textContent = `${names[id]} +${n}`;
+                li.innerHTML = `<span></span> <button type="button" class="link-button" data-q="minus">−1</button> <button type="button" class="link-button" data-q="all">all here</button>`;
+                li.querySelector('span').textContent = `${names[id]} +${n}`;
+                li.querySelector('[data-q=minus]').onclick = () => enqueue(id, { altKey: true });
+                li.querySelector('[data-q=all]').onclick = () => enqueue(id, { shiftKey: true });
                 list.appendChild(li);
                 const input = Object.assign(document.createElement('input'), { type: 'hidden', name: `placements[${id}]`, value: n });
                 form.appendChild(input);
-                const c = node(id).querySelector('circle');
+                const el = node(id);
                 const badge = document.createElementNS('http://www.w3.org/2000/svg', 'text');
                 badge.setAttribute('class', 'badge');
-                badge.setAttribute('x', +c.getAttribute('cx') + 30);
-                badge.setAttribute('y', +c.getAttribute('cy') - 22);
+                badge.setAttribute('x', +el.dataset.x + 34);
+                badge.setAttribute('y', +el.dataset.y - 24);
                 badge.textContent = `+${n}`;
                 map.appendChild(badge);
             });
@@ -464,6 +506,19 @@
         showOdds();
         syncFortifyMax();
     })();
+
+    // Turn timer: count down; when it runs out, offer to let the AI move.
+    document.querySelectorAll('[data-deadline]').forEach(el => {
+        const deadline = +el.dataset.deadline * 1000;
+        const tick = () => {
+            const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+            const h = Math.floor(left / 3600), m = Math.floor(left % 3600 / 60), s = left % 60;
+            el.textContent = left ? `· ${h ? h + 'h ' : ''}${m}:${String(s).padStart(2, '0')} left` : '· time is up';
+            if (!left) document.getElementById('skip-form')?.removeAttribute('hidden');
+        };
+        tick();
+        setInterval(tick, 1000);
+    });
 
     // Refresh when another player (or the AI after them) changes the game.
     @if ($multi && $state['winner'] === null)

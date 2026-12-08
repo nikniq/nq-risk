@@ -75,8 +75,9 @@ class Game extends Model
         $winner = $engine->state['winner'];
         $this->state = $engine->state;
         $this->status = match (true) {
+            $this->isMultiplayer() => $winner === null && $engine->humansAlive() ? 'active' : 'finished',
+            ! ($engine->state['players'][0]['alive'] ?? true) => 'lost',
             $winner === null => 'active',
-            $this->isMultiplayer() => 'finished',
             default => $winner === 0 ? 'won' : 'lost',
         };
         $this->touchVersion();

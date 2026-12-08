@@ -178,4 +178,34 @@ class MultiplayerTest extends TestCase
         $this->post('/multiplayer', ['map' => 'world', 'seats' => 1, 'ai' => 0])->assertSessionHasErrors('seats');
         $this->assertSame(0, Game::count());
     }
+
+    public function test_stalled_turns_can_be_handed_to_the_ai_after_the_time_limit(): void
+    {
+        [$host, $friend] = User::factory()->count(2)->create();
+        $game = $this->createGame($host, ['turn_minutes' => 5]);
+        $this->actingAs($friend)->post("/join/{$game->invite_code}");
+        $this->actingAs($host)->post("/games/{$game->id}/start");
+        $game->refresh();
+        $this->assertSame(0, $game->state['turn']);
+
+        $this->actingAs($friend)->get("/games/{$game->id}")->assertSee('data-deadline', false);
+        $this->actingAs($friend)->post("/games/{$game->id}/skip")->assertSessionHasErrors('game');
+        $this->assertSame(0, $game->fresh()->state['turn'], 'too early to skip');
+
+        $state = $game->state;
+        $state['turn_started_at'] = time() - 6 * 60;
+        $game->update(['state' => $state]);
+
+        $this->actingAs($friend)->post("/games/{$game->id}/skip")->assertSessionHasNoErrors();
+        $game->refresh();
+        $this->assertSame(1, $game->state['turn'], 'the AI played the host\'s turn and passed it on');
+        $this->assertFalse($game->state['players'][0]['ai'], 'the host keeps their seat');
+        $this->assertStringContainsString('ran out of time', json_encode($game->state['log']));
+    }
+
+    public function test_games_without_a_time_limit_cannot_be_skipped(): void
+    {
+        [, $friend, $game] = $this->startedGame();
+        $this->actingAs($friend)->post("/games/{$game->id}/skip")->assertSessionHasErrors('game');
+    }
 }

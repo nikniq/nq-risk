@@ -11,7 +11,7 @@
 @endphp
 <div class="eyebrow">Multiplayer campaign #{{ $game->id }} · waiting for players</div>
 <h1>Gather your allies.</h1>
-<p>{{ $map->name }} · {{ $s['seats'] }} human seats{{ $s['ai'] ? ' + '.$s['ai'].' AI ('.$s['difficulty'].')' : '' }}</p>
+<p>{{ $map->name }} · {{ $s['seats'] }} human seats{{ $s['ai'] ? ' + '.$s['ai'].' AI ('.$s['difficulty'].')' : '' }}{{ ($s['turn_minutes'] ?? 0) ? ' · '.(($s['turn_minutes'] >= 1440) ? '1 day' : $s['turn_minutes'].' min').' per turn' : '' }}</p>
 
 @if ($errors->any())<div class="errors"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 

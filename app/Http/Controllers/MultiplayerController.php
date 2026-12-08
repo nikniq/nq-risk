@@ -23,6 +23,7 @@ class MultiplayerController extends Controller
             'difficulty' => ['nullable', Rule::in(Engine::DIFFICULTIES)],
             'seats' => ['required', 'integer', 'between:2,5'],
             'ai' => ['required', 'integer', 'between:0,3'],
+            'turn_minutes' => ['nullable', 'integer', Rule::in([0, 2, 5, 10, 30, 1440])],
             'name' => [$request->user() ? 'nullable' : 'required', 'string', 'max:40'],
         ]);
         if ($data['seats'] + $data['ai'] > 5) {
@@ -42,6 +43,7 @@ class MultiplayerController extends Controller
                     'difficulty' => $data['difficulty'] ?? 'normal',
                     'seats' => (int) $data['seats'],
                     'ai' => (int) $data['ai'],
+                    'turn_minutes' => (int) ($data['turn_minutes'] ?? 0),
                 ],
             ]);
             $game->players()->create([
@@ -156,6 +158,34 @@ class MultiplayerController extends Controller
         });
 
         return redirect()->route('game')->with('status', 'You left the campaign.');
+    }
+
+    /** Once a turn runs past the time limit, any seated player can have the AI play it. */
+    public function skip(Request $request, Game $game): RedirectResponse
+    {
+        $seat = (new GameAccess($request))->seat($game);
+        abort_if($seat === null || ! $game->isMultiplayer(), 404);
+
+        try {
+            DB::transaction(function () use ($game) {
+                $game = Game::query()->lockForUpdate()->findOrFail($game->id);
+                $limit = (int) ($game->settings['turn_minutes'] ?? 0);
+                if ($game->status !== 'active' || $limit === 0) {
+                    throw new GameRuleException('This campaign has no turn limit.');
+                }
+                if (time() - ($game->state['turn_started_at'] ?? time()) < $limit * 60) {
+                    throw new GameRuleException('The current player still has time left.');
+                }
+                $engine = $game->engine();
+                $engine->autoplayTurn();
+                $engine->runAi();
+                $game->syncFrom($engine);
+            });
+        } catch (GameRuleException $e) {
+            return back()->withErrors(['game' => $e->getMessage()]);
+        }
+
+        return redirect()->route('games.show', $game);
     }
 
     /** The host hands an absent player's seat to the AI so the game can go on. */

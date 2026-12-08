@@ -217,6 +217,61 @@ class GameTest extends TestCase
         $this->assertModelMissing($game);
     }
 
+    public function test_solo_campaign_is_lost_when_the_player_is_eliminated_and_shows_a_report(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/games', ['opponents' => 1, 'map' => 'frontier']);
+        $game = Game::firstOrFail();
+
+        $engine = $game->engine();
+        $engine->state['players'][0]['alive'] = false;
+        $engine->state['stats'][0]['out_round'] = 3;
+        $engine->state['history'][] = ['round' => 2, 'territories' => [5, 13]];
+        $game->syncFrom($engine);
+
+        $this->assertSame('lost', $game->fresh()->status);
+        $this->get("/games/{$game->id}")->assertOk()
+            ->assertSee('You were eliminated in round 3')
+            ->assertSee('Campaign report')
+            ->assertSee('Territories held, by round');
+    }
+
+    /**
+     * The board's behaviour lives in inline scripts; a syntax error silently
+     * disables all of it, so parse every script in each phase with Node.
+     */
+    public function test_board_scripts_parse_in_every_phase(): void
+    {
+        $node = trim((string) shell_exec('command -v node'));
+        if ($node === '') {
+            $this->markTestSkipped('node is not installed');
+        }
+
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/games', ['opponents' => 2]);
+        $game = Game::firstOrFail();
+        $pages = [$this->get("/games/{$game->id}")->getContent()];
+
+        $land = array_search(0, $game->state['owners'], true);
+        $this->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $land, 'count' => $game->state['reserve']]);
+        $pages[] = $this->get("/games/{$game->id}")->getContent();
+        $this->post("/games/{$game->id}/act", ['action' => 'end_attack']);
+        $pages[] = $this->get("/games/{$game->id}")->getContent();
+        $pages[] = $this->get('/game')->getContent();
+
+        foreach ($pages as $i => $html) {
+            preg_match_all('#<script>(.*?)</script>#s', $html, $m);
+            $this->assertNotEmpty($m[1]);
+            foreach ($m[1] as $j => $js) {
+                $file = tempnam(sys_get_temp_dir(), 'board').'.js';
+                file_put_contents($file, $js);
+                exec(escapeshellarg($node).' --check '.escapeshellarg($file).' 2>&1', $out, $code);
+                unlink($file);
+                $this->assertSame(0, $code, "page $i script $j: ".implode("\n", $out));
+            }
+        }
+    }
+
     public function test_lobby_lists_campaigns(): void
     {
         $user = User::factory()->create();

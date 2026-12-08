@@ -52,6 +52,7 @@ Route::middleware(EnsureVerifiedWhenSignedIn::class)->group(function () {
     Route::get('/join/{code}', [MultiplayerController::class, 'showJoin'])->name('multi.join');
     Route::post('/join/{code}', [MultiplayerController::class, 'join'])->middleware('throttle:20,1')->name('multi.join.store');
     Route::post('/games/{game}/start', [MultiplayerController::class, 'start'])->name('multi.start');
+    Route::post('/games/{game}/skip', [MultiplayerController::class, 'skip'])->middleware('throttle:20,1')->name('multi.skip');
     Route::post('/games/{game}/leave', [MultiplayerController::class, 'leave'])->name('multi.leave');
     Route::post('/games/{game}/seats/{seat}/ai', [MultiplayerController::class, 'replaceWithAi'])->whereNumber('seat')->name('multi.ai');
 });

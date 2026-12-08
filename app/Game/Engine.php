@@ -11,8 +11,6 @@ use Closure;
  */
 class Engine
 {
-    public const COLORS = ['#d3b86e', '#c0533f', '#4f86c6', '#6aa84f', '#9b6bc4'];
-
     public const AI_NAMES = ['General Voss', 'Marshal Iyra', 'Warden Kael', 'Baron Ostrik'];
 
     public const SYMBOLS = ['infantry', 'cavalry', 'artillery'];
@@ -63,10 +61,10 @@ class Engine
 
         $players = [];
         foreach ($humans as $i => $name) {
-            $players[] = ['name' => $name, 'ai' => false, 'color' => self::COLORS[$i], 'alive' => true, 'cards' => []];
+            $players[] = ['name' => $name, 'ai' => false, 'alive' => true, 'cards' => []];
         }
         for ($i = 0; $i < $opponents; $i++) {
-            $players[] = ['name' => self::AI_NAMES[$i], 'ai' => true, 'color' => self::COLORS[count($players)], 'alive' => true, 'cards' => []];
+            $players[] = ['name' => self::AI_NAMES[$i], 'ai' => true, 'alive' => true, 'cards' => []];
         }
 
         $ids = $engine->shuffle($engine->map->ids());
@@ -111,9 +109,12 @@ class Engine
             'log' => [],
             'seq' => 0,
             'marks' => [],
+            'stats' => array_fill(0, count($players), ['battles' => 0, 'conquered' => 0, 'destroyed' => 0, 'lost' => 0]),
+            'history' => [],
             'difficulty' => $difficulty,
         ];
 
+        $engine->snapshot();
         $engine->log('The campaign begins.');
         $engine->startTurn();
 
@@ -132,6 +133,22 @@ class Engine
         return $this->state['winner'] !== null;
     }
 
+    /** The AI plays the current human's turn once (they ran out of time). */
+    public function autoplayTurn(): void
+    {
+        $p = $this->current();
+        if ($this->isOver() || $this->state['players'][$p]['ai']) {
+            throw new GameRuleException('There is no human turn to play.');
+        }
+        $this->log("{$this->name($p)} ran out of time; the AI moved for them.");
+        $this->state['players'][$p]['ai'] = true;
+        try {
+            (new Ai($this))->takeTurn();
+        } finally {
+            $this->state['players'][$p]['ai'] = false;
+        }
+    }
+
     /** Hand a seat to the AI (e.g. a player who left). */
     public function makeAi(int $seat): void
     {
@@ -140,6 +157,18 @@ class Engine
         }
         $this->state['players'][$seat]['ai'] = true;
         $this->log("{$this->name($seat)} is now commanded by the AI.");
+    }
+
+    /** Whether any human is still in the game (otherwise there is no one to play for). */
+    public function humansAlive(): bool
+    {
+        foreach ($this->state['players'] as $pl) {
+            if ($pl['alive'] && ! $pl['ai']) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function isHumanTurn(): bool
@@ -448,6 +477,7 @@ class Engine
             $p = ($p + 1) % $count;
             if ($p === 0) {
                 $this->state['round']++;
+                $this->snapshot();
             }
         } while (! $this->state['players'][$p]['alive']);
 
@@ -455,11 +485,14 @@ class Engine
         $this->startTurn();
     }
 
-    /** Let AI players act until it is a human's turn or the game ends. */
-    public function runAi(): void
+    /**
+     * Let AI players act until it is a human's turn or the game ends. Stops
+     * once no human is left, unless $simulate (all-AI games, e.g. tests).
+     */
+    public function runAi(bool $simulate = false): void
     {
         $guard = 0;
-        while (! $this->isOver() && $this->state['players'][$this->current()]['ai'] && $guard++ < 500) {
+        while (! $this->isOver() && ($simulate || $this->humansAlive()) && $this->state['players'][$this->current()]['ai'] && $guard++ < 500) {
             (new Ai($this))->takeTurn();
         }
     }
@@ -473,6 +506,7 @@ class Engine
         $this->state['conquered'] = false;
         $this->state['pending'] = null;
         $this->state['reserve'] = $this->reinforcementsFor($p);
+        $this->state['turn_started_at'] = time();
         $this->log("{$this->name($p)} receives {$this->state['reserve']} reinforcements.");
     }
 
@@ -492,6 +526,11 @@ class Engine
 
         $this->state['armies'][$from] -= $lostA;
         $this->state['armies'][$to] -= $lostD;
+        $this->stat($p, 'battles');
+        $this->stat($p, 'destroyed', $lostD);
+        $this->stat($p, 'lost', $lostA);
+        $this->stat($defender, 'destroyed', $lostA);
+        $this->stat($defender, 'lost', $lostD);
         $this->state['last_roll'] = ['from' => $from, 'to' => $to, 'attack' => $a, 'defend' => $d, 'lost_attacker' => $lostA, 'lost_defender' => $lostD];
 
         if ($this->state['armies'][$to] > 0) {
@@ -500,6 +539,7 @@ class Engine
 
         $this->state['owners'][$to] = $p;
         $this->state['conquered'] = true;
+        $this->stat($p, 'conquered');
         $this->log("{$this->name($p)} conquered ".$this->map->name($to)." from {$this->name($defender)}.");
 
         if ($this->territoriesOf($defender) === []) {
@@ -532,6 +572,7 @@ class Engine
     private function eliminate(int $loser, int $victor): void
     {
         $this->state['players'][$loser]['alive'] = false;
+        $this->state['stats'][$loser]['out_round'] = $this->state['round'];
         $this->log("{$this->name($loser)} has been eliminated by {$this->name($victor)}.");
         array_push($this->state['players'][$victor]['cards'], ...$this->state['players'][$loser]['cards']);
         $this->state['players'][$loser]['cards'] = [];
@@ -540,6 +581,7 @@ class Engine
         if (count($alive) === 1) {
             $this->state['winner'] = $victor;
             $this->state['phase'] = 'over';
+            $this->snapshot();
             $this->log("{$this->name($victor)} rules the world!");
         }
     }
@@ -556,6 +598,28 @@ class Engine
             $this->state['reserve'] = 0;
             $this->state['phase'] = 'attack';
         }
+    }
+
+    private function stat(int $player, string $key, int $by = 1): void
+    {
+        $this->state['stats'][$player][$key] = ($this->state['stats'][$player][$key] ?? 0) + $by;
+    }
+
+    /** Record territories held per player, for the end-of-campaign chart. */
+    private function snapshot(): void
+    {
+        $counts = array_fill(0, count($this->state['players']), 0);
+        foreach ($this->state['owners'] as $owner) {
+            $counts[$owner]++;
+        }
+        $history = $this->state['history'] ?? [];
+        $entry = ['round' => $this->state['round'], 'territories' => $counts];
+        // One point per round; the final snapshot replaces a same-round one.
+        if ($history !== [] && end($history)['round'] === $entry['round']) {
+            array_pop($history);
+        }
+        $history[] = $entry;
+        $this->state['history'] = $history;
     }
 
     private function drawCard(int $p): void

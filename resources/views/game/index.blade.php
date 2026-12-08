@@ -67,6 +67,16 @@
                     <select id="ai" name="ai" class="select">@foreach ([0, 1, 2, 3] as $n)<option value="{{ $n }}">{{ $n }}</option>@endforeach</select>
                 </div>
             </div>
+            <div class="field"><label for="turn_minutes">Turn time limit</label>
+                <select id="turn_minutes" name="turn_minutes" class="select">
+                    <option value="0">None — host can hand absent players to the AI</option>
+                    <option value="2">2 minutes</option>
+                    <option value="5" selected>5 minutes</option>
+                    <option value="10">10 minutes</option>
+                    <option value="30">30 minutes</option>
+                    <option value="1440">1 day (play by mail)</option>
+                </select>
+            </div>
             <input type="hidden" name="difficulty" value="normal">
             <button class="button primary" type="submit">Create &amp; invite</button>
         </form>

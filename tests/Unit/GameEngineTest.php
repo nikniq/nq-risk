@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Game\Engine;
 use App\Game\GameRuleException;
 use App\Game\Map;
+use App\Game\Pieces;
 use PHPUnit\Framework\TestCase;
 
 class GameEngineTest extends TestCase
@@ -57,7 +58,7 @@ class GameEngineTest extends TestCase
             $engine = Engine::newGame('Bot', 3, map: $map);
             $engine->state['players'][0]['ai'] = true;
             for ($i = 0; $i < 60 && ! $engine->isOver(); $i++) {
-                $engine->runAi();
+                $engine->runAi(simulate: true);
             }
             $this->assertTrue($engine->isOver(), "game on $map did not finish");
             $this->assertSame($map, $engine->state['map']);
@@ -178,9 +179,9 @@ class GameEngineTest extends TestCase
         foreach ([1, 2, 4] as $opponents) {
             $engine = Engine::newGame('Bot', $opponents);
             $engine->state['players'][0]['ai'] = true;
-            $engine->runAi();
+            $engine->runAi(simulate: true);
             for ($i = 0; $i < 50 && ! $engine->isOver(); $i++) {
-                $engine->runAi();
+                $engine->runAi(simulate: true);
             }
 
             $this->assertTrue($engine->isOver(), "game with $opponents opponents did not finish");
@@ -194,7 +195,7 @@ class GameEngineTest extends TestCase
             $engine = Engine::newGame('Bot', 2, difficulty: $difficulty);
             $engine->state['players'][0]['ai'] = true;
             for ($i = 0; $i < 60 && ! $engine->isOver(); $i++) {
-                $engine->runAi();
+                $engine->runAi(simulate: true);
             }
 
             $this->assertTrue($engine->isOver(), "$difficulty game did not finish");
@@ -286,6 +287,66 @@ class GameEngineTest extends TestCase
 
         $this->expectException(GameRuleException::class);
         $engine->tradeAny();
+    }
+
+    public function test_battles_are_recorded_in_stats_and_history(): void
+    {
+        $engine = $this->duel(attackers: 10, defenders: 1);
+        $engine->state['phase'] = 'attack';
+        $engine = new Engine($engine->state, $this->scripted([6, 6, 6, 1]));
+        $engine->attack('alaska', 'western_canada', 3);
+
+        $this->assertSame(1, $engine->state['stats'][0]['battles']);
+        $this->assertSame(1, $engine->state['stats'][0]['conquered']);
+        $this->assertSame(1, $engine->state['stats'][0]['destroyed']);
+        $this->assertSame(1, $engine->state['stats'][1]['lost']);
+        $this->assertNotEmpty($engine->state['history']);
+    }
+
+    public function test_history_has_one_point_per_round_and_ends_at_the_finish(): void
+    {
+        $engine = Engine::newGame('Bot', 2, map: 'frontier');
+        $engine->state['players'][0]['ai'] = true;
+        for ($i = 0; $i < 60 && ! $engine->isOver(); $i++) {
+            $engine->runAi(simulate: true);
+        }
+
+        $rounds = array_column($engine->state['history'], 'round');
+        $this->assertSame($rounds, array_values(array_unique($rounds)));
+        $this->assertSame($engine->state['round'], end($rounds));
+        $final = end($engine->state['history'])['territories'];
+        $this->assertSame(count($engine->state['owners']), $final[$engine->state['winner']]);
+    }
+
+    public function test_ai_stops_when_no_human_is_left(): void
+    {
+        $engine = Engine::newGame('Tester', 2);
+        $engine->state['players'][0]['alive'] = false;
+        $engine->state['turn'] = 1;
+        $before = $engine->state['round'];
+
+        $engine->runAi();
+
+        $this->assertSame($before, $engine->state['round']);
+        $this->assertFalse($engine->humansAlive());
+    }
+
+    public function test_autoplay_plays_a_humans_turn_without_taking_their_seat(): void
+    {
+        $engine = Engine::newGame(['Ann', 'Ben'], 0, map: 'frontier');
+        $engine->autoplayTurn();
+
+        $this->assertSame(1, $engine->current());
+        $this->assertFalse($engine->state['players'][0]['ai']);
+    }
+
+    public function test_every_seat_has_a_distinct_colour_and_shape(): void
+    {
+        $this->assertCount(5, array_unique(Pieces::COLORS));
+        $this->assertCount(5, array_unique(Pieces::SHAPES));
+        foreach (range(0, 4) as $seat) {
+            $this->assertStringContainsString(Pieces::color($seat), Pieces::svg($seat, 10, 10, 5));
+        }
     }
 
     /** Player 0 holds everything except Western Canada and Pampas, which player 1 holds. */
