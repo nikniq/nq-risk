@@ -5,7 +5,7 @@
 @section('content')
 <div class="eyebrow">Command center</div>
 <h1>Welcome, {{ auth()->user()?->name ?? 'Commander' }}.</h1>
-<p>Conquer all 24 territories of the Shattered Realms. Hold a whole region at the start of your turn for bonus armies.</p>
+<p>Conquer all 36 territories of the world. Hold a whole region at the start of your turn for bonus armies.</p>
 
 @guest
     <div class="status" style="margin-bottom: 14px">You're playing as a guest. Your campaigns live in this browser session — <a href="{{ route('register') }}">create an account</a> or <a href="{{ route('login') }}">sign in</a> to keep them.</div>
@@ -41,6 +41,14 @@
         <strong>Your campaigns</strong>
         @forelse ($games as $g)
             <div class="campaign-row">
+                @if ($g->isLegacy())
+                    <form method="POST" action="{{ route('games.destroy', $g) }}" style="display:flex;gap:10px;align-items:center">
+                        @csrf @method('DELETE')
+                        <span>Campaign #{{ $g->id }} <span class="small">· retired map</span></span>
+                        <button class="button" type="submit" style="min-height:30px;padding:0 10px">Delete</button>
+                    </form>
+                    @continue
+                @endif
                 <a href="{{ route('games.show', $g) }}">Campaign #{{ $g->id }}</a>
                 <span class="small">{{ ucfirst($g->status) }} · {{ ucfirst($g->state['difficulty'] ?? 'normal') }} · round {{ $g->state['round'] }} · {{ count($g->state['players']) }} players · {{ $g->updated_at->diffForHumans() }}</span>
             </div>

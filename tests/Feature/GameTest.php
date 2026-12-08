@@ -105,7 +105,7 @@ class GameTest extends TestCase
         $game = Game::firstOrFail();
         $this->assertSame($user->id, $game->user_id);
 
-        $this->get("/games/{$game->id}")->assertOk()->assertSee('Your turn')->assertSee('Frostholm');
+        $this->get("/games/{$game->id}")->assertOk()->assertSee('Your turn')->assertSee('Alaska');
 
         $state = $game->state;
         $territory = array_search(0, $state['owners'], true);
@@ -156,6 +156,22 @@ class GameTest extends TestCase
         $this->assertSame('hard', $game->state['difficulty']);
         $this->get("/games/{$game->id}")->assertOk()->assertSee('Hard')->assertSee('Regions');
         $this->post('/games', ['opponents' => 1, 'difficulty' => 'nightmare'])->assertSessionHasErrors('difficulty');
+    }
+
+    public function test_campaigns_on_the_old_map_are_retired_not_broken(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/games', ['opponents' => 1]);
+        $game = Game::firstOrFail();
+        $state = $game->state;
+        unset($state['map']);
+        $game->update(['state' => $state]);
+
+        $this->get("/games/{$game->id}")->assertRedirect('/game')->assertSessionHasErrors('game');
+        $this->post("/games/{$game->id}/act", ['action' => 'end_turn'])->assertStatus(410);
+        $this->get('/game')->assertOk()->assertSee('retired map');
+        $this->delete("/games/{$game->id}")->assertRedirect();
+        $this->assertModelMissing($game);
     }
 
     public function test_lobby_lists_campaigns(): void

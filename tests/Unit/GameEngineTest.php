@@ -26,8 +26,8 @@ class GameEngineTest extends TestCase
             }
         }
 
-        $seen = ['frostholm' => true];
-        $queue = ['frostholm'];
+        $seen = ['alaska' => true];
+        $queue = ['alaska'];
         while ($queue) {
             foreach (Map::neighbors(array_shift($queue)) as $n) {
                 if (! isset($seen[$n])) {
@@ -44,14 +44,14 @@ class GameEngineTest extends TestCase
         $engine = Engine::newGame('Tester', 2);
         $state = $engine->state;
 
-        $this->assertCount(24, $state['owners']);
+        $this->assertCount(count(Map::TERRITORIES), $state['owners']);
         $this->assertSame('reinforce', $state['phase']);
         $this->assertSame(0, $state['turn']);
         foreach ([0, 1, 2] as $p) {
             $total = array_sum(array_map(fn ($t) => $state['armies'][$t], $engine->territoriesOf($p)));
             $this->assertSame(Engine::STARTING_ARMIES[3], $total);
         }
-        $this->assertCount(26, $state['deck']);
+        $this->assertCount(38, $state['deck']);
     }
 
     public function test_reinforcements_include_region_bonus(): void
@@ -60,11 +60,11 @@ class GameEngineTest extends TestCase
         foreach (Map::ids() as $id) {
             $engine->state['owners'][$id] = 1;
         }
-        foreach (Map::regionTerritories('oriens') as $id) {
+        foreach (Map::regionTerritories('oceania') as $id) {
             $engine->state['owners'][$id] = 0;
         }
 
-        // 4 territories → minimum 3, plus Oriens bonus 2.
+        // 4 territories → minimum 3, plus Oceania bonus 2.
         $this->assertSame(5, $engine->reinforcementsFor(0));
     }
 
@@ -74,19 +74,19 @@ class GameEngineTest extends TestCase
         $engine->state['phase'] = 'attack';
         // Fresh RNG: attack rolls 6,3,1 → [6,3,1]; defence rolls 3,2 → [3,2]. 6>3, 3>2 → defender loses 2.
         $engine = new Engine($engine->state, $this->scripted([6, 3, 1, 3, 2]));
-        $engine->attack('frostholm', 'ironfjord', 3);
+        $engine->attack('alaska', 'western_canada', 3);
 
-        $this->assertSame(0, $engine->state['owners']['ironfjord']);
+        $this->assertSame(0, $engine->state['owners']['western_canada']);
         $this->assertSame('attack', $engine->state['phase'], 'moving the minimum (3) leaves nothing to choose');
-        $this->assertSame(1, $engine->state['armies']['frostholm']);
-        $this->assertSame(3, $engine->state['armies']['ironfjord']);
+        $this->assertSame(1, $engine->state['armies']['alaska']);
+        $this->assertSame(3, $engine->state['armies']['western_canada']);
 
         $tie = $this->duel(attackers: 3, defenders: 2);
         $tie->state['phase'] = 'attack';
         $tie = new Engine($tie->state, $this->scripted([4, 4, 4, 4]));
-        $tie->attack('frostholm', 'ironfjord', 3);
-        $this->assertSame(1, $tie->state['armies']['frostholm']);
-        $this->assertSame(2, $tie->state['armies']['ironfjord']);
+        $tie->attack('alaska', 'western_canada', 3);
+        $this->assertSame(1, $tie->state['armies']['alaska']);
+        $this->assertSame(2, $tie->state['armies']['western_canada']);
     }
 
     public function test_conquest_with_spare_armies_enters_occupy_phase(): void
@@ -94,7 +94,7 @@ class GameEngineTest extends TestCase
         $engine = $this->duel(attackers: 10, defenders: 1);
         $engine->state['phase'] = 'attack';
         $engine = new Engine($engine->state, $this->scripted([6, 6, 6, 1]));
-        $engine->attack('frostholm', 'ironfjord', 3);
+        $engine->attack('alaska', 'western_canada', 3);
 
         $this->assertSame('occupy', $engine->state['phase']);
         $this->expectException(GameRuleException::class);
@@ -107,15 +107,15 @@ class GameEngineTest extends TestCase
         $engine->state['phase'] = 'attack';
 
         $this->expectException(GameRuleException::class);
-        $engine->attack('frostholm', 'southwatch');
+        $engine->attack('alaska', 'new_zealand');
     }
 
     public function test_card_sets(): void
     {
         $engine = Engine::newGame('Tester', 1);
         $engine->state['players'][0]['cards'] = [
-            ['territory' => 'frostholm', 'symbol' => 'infantry'],
-            ['territory' => 'ironfjord', 'symbol' => 'infantry'],
+            ['territory' => 'alaska', 'symbol' => 'infantry'],
+            ['territory' => 'western_canada', 'symbol' => 'infantry'],
             ['territory' => 'wolfmark', 'symbol' => 'cavalry'],
             ['territory' => null, 'symbol' => 'wild'],
         ];
@@ -135,12 +135,11 @@ class GameEngineTest extends TestCase
     {
         $engine = $this->duel(attackers: 5, defenders: 1);
         $engine->state['phase'] = 'fortify';
-        // Southwatch is player 0's but cut off by player 1's Austral holdings.
-        $engine->state['owners']['cinderreach'] = 1;
-        $engine->state['owners']['coralbay'] = 1;
+        // New Zealand is player 0's but cut off once player 1 holds Eastern Australia.
+        $engine->state['owners']['east_australia'] = 1;
 
         $this->expectException(GameRuleException::class);
-        $engine->fortify('frostholm', 'southwatch', 1);
+        $engine->fortify('alaska', 'new_zealand', 1);
     }
 
     public function test_ai_games_always_finish(): void
@@ -195,12 +194,12 @@ class GameEngineTest extends TestCase
         $engine = $this->duel(attackers: 2, defenders: 1);
 
         $owners = $engine->regionOwners();
-        $this->assertSame(0, $owners['verdan']);
-        $this->assertNull($owners['borealis']);
-        $this->assertNull($owners['austral']);
+        $this->assertSame(0, $owners['europe']);
+        $this->assertNull($owners['north_america']);
+        $this->assertNull($owners['south_america']);
     }
 
-    /** Player 0 holds everything except Ironfjord and Dunesea, which player 1 holds. */
+    /** Player 0 holds everything except Western Canada and Pampas, which player 1 holds. */
     private function duel(int $attackers, int $defenders): Engine
     {
         $engine = Engine::newGame('Tester', 1);
@@ -208,10 +207,10 @@ class GameEngineTest extends TestCase
             $engine->state['owners'][$id] = 0;
             $engine->state['armies'][$id] = 1;
         }
-        $engine->state['owners']['ironfjord'] = 1;
-        $engine->state['owners']['dunesea'] = 1; // keeps player 1 alive after losing Ironfjord
-        $engine->state['armies']['ironfjord'] = $defenders;
-        $engine->state['armies']['frostholm'] = $attackers;
+        $engine->state['owners']['western_canada'] = 1;
+        $engine->state['owners']['pampas'] = 1; // keeps player 1 alive after losing Western Canada
+        $engine->state['armies']['western_canada'] = $defenders;
+        $engine->state['armies']['alaska'] = $attackers;
 
         return $engine;
     }

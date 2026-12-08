@@ -4,9 +4,13 @@
 
 @push('head')
 <style>
-    .game { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
-    .map { width: 100%; height: auto; border: 1px solid #ffffff1c; border-radius: 14px; background: #0c1220; }
-    .map line { stroke: #ffffff30; stroke-width: 2; }
+    .shell { width: min(1680px, calc(100% - 40px)); }
+    .game { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+    .map { width: 100%; height: auto; border: 1px solid #ffffff1c; border-radius: 14px; background: radial-gradient(ellipse at 50% 40%, #16304a, #0b1826 75%); }
+    .map .land { fill: #2a3b2e; stroke: #4c6650; stroke-width: 2; stroke-linejoin: round; }
+    .map .grid { stroke: #ffffff0d; stroke-width: 1; }
+    .map line.border { stroke: #f0eee355; stroke-width: 2.5; }
+    .map line.sea { stroke: #9cc3e855; stroke-width: 2.5; stroke-dasharray: 8 7; }
     .map .node { cursor: pointer; }
     .map .node circle { stroke: #0008; stroke-width: 3; }
     .map .node.sel-from circle { stroke: #fff; stroke-width: 4; }
@@ -18,9 +22,9 @@
     .away ul { margin: 0; padding-left: 18px; font-size: 13px; color: #d6d7ce; max-height: 180px; overflow: auto; }
     .region-row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
     .map text { pointer-events: none; font-family: inherit; }
-    .map .count { font-weight: 800; font-size: 15px; fill: #111; text-anchor: middle; dominant-baseline: central; }
-    .map .label { font-size: 11px; fill: #d6d7ce; text-anchor: middle; }
-    .map .region { font-size: 13px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; opacity: .55; }
+    .map .count { font-weight: 800; font-size: 24px; fill: #111; text-anchor: middle; dominant-baseline: central; }
+    .map .label { font-size: 19px; fill: #e8e6da; text-anchor: middle; paint-order: stroke; stroke: #0b1826; stroke-width: 4px; }
+    .map .region { font-size: 30px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; opacity: .7; paint-order: stroke; stroke: #0b1826; stroke-width: 5px; }
     .panel { padding: 18px; border: 1px solid #ffffff1c; border-radius: 12px; background: #171d19e8; margin-bottom: 14px; }
     .panel h3 { margin: 0 0 10px; font-size: 15px; }
     .panel .field { margin: 10px 0; }
@@ -54,7 +58,7 @@
 
 @if ($state['winner'] !== null)
     <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }}" style="margin: 12px 0">
-        {{ $state['winner'] === $me ? 'Victory! The Shattered Realms are yours.' : $engine->name($state['winner']).' has conquered the realms. Defeat.' }}
+        {{ $state['winner'] === $me ? 'Victory! The world is yours.' : $engine->name($state['winner']).' has conquered the world. Defeat.' }}
         <a href="{{ route('game') }}">Back to lobby</a>
     </div>
 @endif
@@ -65,25 +69,34 @@
 
 <div class="game">
     <div>
-        <svg class="map" id="map" viewBox="0 0 1000 620" role="img" aria-label="Campaign map">
+        <svg class="map" id="map" viewBox="0 0 {{ $map::WIDTH }} {{ $map::HEIGHT }}" role="img" aria-label="World campaign map">
+            @for ($gx = 0; $gx <= $map::WIDTH; $gx += 168)<line class="grid" x1="{{ $gx }}" y1="0" x2="{{ $gx }}" y2="{{ $map::HEIGHT }}" />@endfor
+            @for ($gy = 22; $gy <= $map::HEIGHT; $gy += 168)<line class="grid" x1="0" y1="{{ $gy }}" x2="{{ $map::WIDTH }}" y2="{{ $gy }}" />@endfor
+            @foreach ($map::LANDMASSES as $points)<polygon class="land" points="{{ $points }}" />@endforeach
             @foreach ($map::BORDERS as [$a, $b])
-                <line x1="{{ $map::TERRITORIES[$a]['x'] }}" y1="{{ $map::TERRITORIES[$a]['y'] }}" x2="{{ $map::TERRITORIES[$b]['x'] }}" y2="{{ $map::TERRITORIES[$b]['y'] }}" />
+                @php
+                    [$ta, $tb] = [$map::TERRITORIES[$a], $map::TERRITORIES[$b]];
+                    $sea = $ta['region'] !== $tb['region'];
+                @endphp
+                @if (abs($ta['x'] - $tb['x']) > $map::WIDTH / 2)
+                    {{-- Route across the date line: leave one edge, re-enter on the other. --}}
+                    @php [$w, $e] = $ta['x'] < $tb['x'] ? [$ta, $tb] : [$tb, $ta]; $my = ($w['y'] + $e['y']) / 2; @endphp
+                    <line class="sea" x1="{{ $w['x'] }}" y1="{{ $w['y'] }}" x2="0" y2="{{ $my }}" />
+                    <line class="sea" x1="{{ $e['x'] }}" y1="{{ $e['y'] }}" x2="{{ $map::WIDTH }}" y2="{{ $my }}" />
+                @else
+                    <line class="{{ $sea ? 'sea' : 'border' }}" x1="{{ $ta['x'] }}" y1="{{ $ta['y'] }}" x2="{{ $tb['x'] }}" y2="{{ $tb['y'] }}" />
+                @endif
             @endforeach
             @foreach ($map::REGIONS as $key => $region)
-                @php
-                    $ts = $map::regionTerritories($key);
-                    $cx = array_sum(array_map(fn ($t) => $map::TERRITORIES[$t]['x'], $ts)) / count($ts);
-                    $cy = min(array_map(fn ($t) => $map::TERRITORIES[$t]['y'], $ts)) - 34;
-                @endphp
-                <text class="region" x="{{ $cx }}" y="{{ max(18, $cy) }}" fill="{{ $region['color'] }}" text-anchor="middle">{{ $region['name'] }} +{{ $region['bonus'] }}</text>
+                <text class="region" x="{{ $region['lx'] }}" y="{{ $region['ly'] }}" fill="{{ $region['color'] }}" text-anchor="middle">{{ $region['name'] }} +{{ $region['bonus'] }}</text>
             @endforeach
             @foreach ($map::TERRITORIES as $id => $t)
                 @php $owner = $state['owners'][$id]; @endphp
                 <g class="node" data-id="{{ $id }}" data-owner="{{ $owner }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $state['armies'][$id] }} armies">
-                    <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="22" fill="{{ $state['players'][$owner]['color'] }}" />
-                    <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="27" fill="none" stroke="{{ $map::REGIONS[$t['region']]['color'] }}" stroke-width="3" style="stroke-dasharray:none" />
+                    <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="26" fill="{{ $state['players'][$owner]['color'] }}" />
+                    <circle cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="31" fill="none" stroke="{{ $map::REGIONS[$t['region']]['color'] }}" stroke-width="4" style="stroke-dasharray:none" />
                     <text class="count" x="{{ $t['x'] }}" y="{{ $t['y'] }}">{{ $state['armies'][$id] }}</text>
-                    <text class="label" x="{{ $t['x'] }}" y="{{ $t['y'] + 42 }}">{{ $t['name'] }}</text>
+                    <text class="label" x="{{ $t['x'] }}" y="{{ $t['y'] + 52 }}">{{ $t['name'] }}</text>
                 </g>
             @endforeach
         </svg>

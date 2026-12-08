@@ -56,9 +56,9 @@ The Nikniq authorization endpoint must support OAuth 2.0 authorization-code flow
 
 ## The game
 
-Single-player campaigns against 1–4 AI commanders on **the Shattered Realms**, an original 24-territory map in five regions.
+Single-player campaigns against 1–4 AI commanders on a **world map**: 36 territories across six continents, with sea routes (dashed) linking continents and wrapping across the Pacific.
 
-- **Reinforce:** one army per 3 territories (min 3) plus region bonuses (Borealis 3, Verdan 3, Midland 4, Oriens 2, Austral 2). Trade sets of 3 cards (three of a kind, one of each, or any with a wild) for 4, 6, 8, 10, 12, 15, then +5 armies. Holding 5+ cards forces a trade.
+- **Reinforce:** one army per 3 territories (min 3) plus continent bonuses (North America 5, South America 2, Europe 5, Africa 3, Asia 7, Oceania 2). Trade sets of 3 cards (three of a kind, one of each, or any with a wild) for 4, 6, 8, 10, 12, 15, then +5 armies. Holding 5+ cards forces a trade.
 - **Attack:** up to 3 attacking dice vs up to 2 defending; highest dice compared, defender wins ties. Blitz repeats until conquest or exhaustion. Conquering earns one card per turn; eliminating a player takes their cards.
 - **Fortify:** one move between territories connected through your own lands, which ends the turn.
 

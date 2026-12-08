@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Game\Engine;
+use App\Game\Map;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
@@ -30,6 +31,12 @@ class Game extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /** Campaigns started on a board that has since been replaced cannot be played. */
+    public function isLegacy(): bool
+    {
+        return ($this->state['map'] ?? null) !== Map::ID;
     }
 
     public function engine(): Engine

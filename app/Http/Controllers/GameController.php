@@ -42,9 +42,12 @@ class GameController extends Controller
         return redirect()->route('games.show', $game);
     }
 
-    public function show(Request $request, Game $game): View
+    public function show(Request $request, Game $game): View|RedirectResponse
     {
         $this->authorizeGame($request, $game);
+        if ($game->isLegacy()) {
+            return redirect()->route('game')->withErrors(['game' => "Campaign #{$game->id} was played on the old map and can't be continued. You can delete it from the lobby."]);
+        }
         $engine = $game->engine();
 
         return view('game.show', [
@@ -59,6 +62,7 @@ class GameController extends Controller
     public function act(Request $request, Game $game): RedirectResponse
     {
         $this->authorizeGame($request, $game);
+        abort_if($game->isLegacy(), 410);
         $territory = ['nullable', 'string', Rule::in(Map::ids())];
 
         $data = $request->validate([

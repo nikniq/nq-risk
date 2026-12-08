@@ -21,7 +21,7 @@ class Engine
     public const TRADE_VALUES = [4, 6, 8, 10, 12, 15];
 
     /** Starting armies per player, keyed by player count. */
-    public const STARTING_ARMIES = [2 => 30, 3 => 25, 4 => 20, 5 => 17];
+    public const STARTING_ARMIES = [2 => 40, 3 => 35, 4 => 30, 5 => 25];
 
     public const LOG_LIMIT = 80;
 
@@ -77,6 +77,7 @@ class Engine
         $deck[] = ['territory' => null, 'symbol' => 'wild'];
 
         $engine->state = [
+            'map' => Map::ID,
             'players' => $players,
             'owners' => $owners,
             'armies' => $armies,
@@ -469,7 +470,7 @@ class Engine
         if (count($alive) === 1) {
             $this->state['winner'] = $victor;
             $this->state['phase'] = 'over';
-            $this->log("{$this->name($victor)} rules the realms!");
+            $this->log("{$this->name($victor)} rules the world!");
         }
     }
 
