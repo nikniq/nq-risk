@@ -52,6 +52,9 @@
     .dice.a { background: #c0533f; } .dice.d { background: #4f86c6; }
     .cardlist label { display: flex; gap: 8px; font-weight: 500; margin: 4px 0; }
     .cardlist input { width: auto; }
+    kbd { padding: 1px 6px; border: 1px solid #ffffff30; border-bottom-width: 2px; border-radius: 4px; font: 700 11px/1.4 ui-monospace, monospace; color: #f0eee3; }
+    .button[disabled], .button.busy { opacity: .55; cursor: not-allowed; }
+    .button.busy { cursor: progress; }
     @media (max-width: 900px) {
         .game { grid-template-columns: 1fr; }
         /* Keep pieces big enough to tap: the map scrolls sideways instead of shrinking. */
@@ -99,6 +102,7 @@
 @elseif (! $myTurn && $state['winner'] === null && $game->status === 'active')
     <div class="status turnbar" style="margin: 12px 0" id="waiting">
         <span>Waiting for {{ $engine->name($state['turn']) }} to move… this page updates automatically.
+            <button type="button" class="link-button js-notify" hidden>Notify me when it's my turn</button>
             @if ($deadline)<span class="small" data-deadline="{{ $deadline }}"></span>@endif
         </span>
         @if ($deadline)
@@ -142,6 +146,7 @@
             @foreach ($map->territories as $id => $t)
                 @php $owner = $state['owners'][$id]; @endphp
                 <g class="node" data-id="{{ $id }}" data-owner="{{ $owner }}" data-x="{{ $t['x'] }}" data-y="{{ $t['y'] }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $state['armies'][$id] }} armies">
+                    <title>{{ $t['name'] }} · {{ $map->regions[$t['region']]['name'] }} · {{ $engine->name($owner) }} · {{ $state['armies'][$id] }} armies</title>
                     <circle class="ring" cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="35" fill="none" stroke="{{ $map->regions[$t['region']]['color'] }}" stroke-width="4" />
                     {!! App\Game\Pieces::svg($owner, $t['x'], $t['y'], 26) !!}
                     <text class="count" x="{{ $t['x'] }}" y="{{ $t['y'] }}" fill="{{ App\Game\Pieces::ink($owner) }}">{{ $state['armies'][$id] }}</text>
@@ -159,6 +164,9 @@
                 @default Waiting for the campaign to continue.
             @endswitch
         </p>
+        @if ($myTurn)
+            <p class="small keys js-only">Keys: @if ($phase === 'attack')<kbd>A</kbd> attack once · <kbd>B</kbd> blitz · <kbd>F</kbd> stop attacking · @elseif ($phase === 'reinforce')<kbd>Enter</kbd> confirm · <kbd>R</kbd> reset · @elseif ($phase === 'occupy')<kbd>Enter</kbd> move in · @endif @if (in_array($phase, ['attack', 'fortify']))<kbd>E</kbd> end turn · @endif<kbd>Esc</kbd> clear selection</p>
+        @endif
         @if ($state['winner'] === null && count($state['history'] ?? []) >= 2)
             <details class="panel">
                 <summary style="cursor:pointer;font-weight:700">Campaign report — territories by round and battle stats</summary>
@@ -191,8 +199,8 @@
                         <form method="POST" action="{{ route('games.act', $game) }}" id="queue-form">
                             @csrf <input type="hidden" name="action" value="place_many">
                             <div class="row">
-                                <button class="button primary" type="submit" id="queue-confirm" disabled>Confirm placement</button>
-                                <button class="button" type="button" id="queue-reset" style="max-width:90px">Reset</button>
+                                <button class="button primary" type="submit" id="queue-confirm" data-key="enter" disabled>Confirm placement</button>
+                                <button class="button" type="button" id="queue-reset" data-key="r" style="max-width:90px">Reset</button>
                             </div>
                         </form>
                     </div>
@@ -222,13 +230,13 @@
                         <select name="dice" class="select"><option value="3">Roll 3 dice</option><option value="2">Roll 2 dice</option><option value="1">Roll 1 die</option></select>
                         <div id="odds" class="odds"></div>
                         <div class="row">
-                            <button class="button primary" type="submit" name="blitz" value="0">Attack once</button>
-                            <button class="button primary" type="submit" name="blitz" value="1">Blitz</button>
+                            <button class="button primary" type="submit" name="blitz" value="0" data-key="a">Attack once</button>
+                            <button class="button primary" type="submit" name="blitz" value="1" data-key="b">Blitz</button>
                         </div>
                     </form>
                     <form method="POST" action="{{ route('games.act', $game) }}">
                         @csrf <input type="hidden" name="action" value="end_attack">
-                        <button class="button" type="submit">Stop attacking → fortify</button>
+                        <button class="button" type="submit" data-key="f">Stop attacking → fortify</button>
                     </form>
                 @elseif ($phase === 'occupy')
                     @php $pending = $state['pending']; $max = $state['armies'][$pending['from']] - 1; @endphp
@@ -237,7 +245,7 @@
                         @csrf <input type="hidden" name="action" value="occupy">
                         <input type="number" name="count" min="{{ $pending['min'] }}" max="{{ $max }}" value="{{ $max }}">
                         <div class="row quick"><button type="button" class="button" data-set="min">Min {{ $pending['min'] }}</button><button type="button" class="button" data-set="half">Half</button><button type="button" class="button" data-set="max">All {{ $max }}</button></div>
-                        <button class="button primary" type="submit">Move in</button>
+                        <button class="button primary" type="submit" data-key="enter">Move in</button>
                     </form>
                 @elseif ($phase === 'fortify')
                     <form method="POST" action="{{ route('games.act', $game) }}">
@@ -261,7 +269,7 @@
                 @if (in_array($phase, ['attack', 'fortify']))
                     <form method="POST" action="{{ route('games.act', $game) }}">
                         @csrf <input type="hidden" name="action" value="end_turn">
-                        <button class="button" type="submit">End turn</button>
+                        <button class="button" type="submit" data-key="e">End turn</button>
                     </form>
                 @endif
             </div>
@@ -518,6 +526,46 @@
         };
         tick();
         setInterval(tick, 1000);
+    });
+
+    // ---- Keyboard shortcuts: keys map to buttons marked data-key.
+    document.addEventListener('keydown', e => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea')) return;
+        if (e.key === 'Escape') {
+            document.querySelectorAll('.node.sel-from, .node.sel-to, .node.target').forEach(n => n.classList.remove('sel-from', 'sel-to', 'target'));
+            document.getElementById('map')?.classList.remove('picking');
+            return;
+        }
+        const btn = document.querySelector(`[data-key="${e.key.toLowerCase()}"]`);
+        if (!btn || btn.disabled || btn.offsetParent === null) return;
+        if (e.key === 'Enter' && e.target.closest('.node, button, a')) return;
+        e.preventDefault();
+        btn.click();
+    });
+
+    // ---- No double submits; keep the scroll position across the reload.
+    const scrollKey = 'scroll:{{ $game->id }}';
+    document.querySelectorAll('form').forEach(f => f.addEventListener('submit', e => {
+        if (e.defaultPrevented) return;
+        if (f.dataset.busy) { e.preventDefault(); return; }
+        f.dataset.busy = 1;
+        sessionStorage.setItem(scrollKey, scrollY);
+        setTimeout(() => f.querySelectorAll('button').forEach(b => b.classList.add('busy')));
+    }));
+    const savedScroll = sessionStorage.getItem(scrollKey);
+    if (savedScroll !== null) { scrollTo(0, +savedScroll); sessionStorage.removeItem(scrollKey); }
+
+    // ---- Multiplayer: make "your turn" hard to miss.
+    @if ($multi && $myTurn && $state['winner'] === null)
+    document.title = '▶ Your turn · ' + document.title;
+    if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification(@json(config('app.name')), { body: 'It is your turn in campaign #{{ $game->id }}.' });
+    }
+    @endif
+    document.querySelectorAll('.js-notify').forEach(b => {
+        if (!('Notification' in window) || Notification.permission !== 'default') return;
+        b.hidden = false;
+        b.onclick = () => Notification.requestPermission().then(() => { b.hidden = true; });
     });
 
     // Refresh when another player (or the AI after them) changes the game.
