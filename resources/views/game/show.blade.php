@@ -7,7 +7,7 @@
     .shell { width: min(1680px, calc(100% - 40px)); }
     .game { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
     .map { width: 100%; height: auto; border: 1px solid #ffffff1c; border-radius: 14px; background: radial-gradient(ellipse at 50% 40%, #16304a, #0b1826 75%); }
-    .map .land { fill: #2a3b2e; stroke: #4c6650; stroke-width: 2; stroke-linejoin: round; }
+    .map .land { filter: drop-shadow(0 6px 10px #0009); fill: #2a3b2e; stroke: #4c6650; stroke-width: 2; stroke-linejoin: round; }
     .map .land.island { stroke: #2a3b2e; stroke-width: 150; }
     .map .grid { stroke: #ffffff0d; stroke-width: 1; }
     .map line.border { stroke: #f0eee355; stroke-width: 2.5; }
@@ -50,8 +50,15 @@
     .log { max-height: 240px; overflow: auto; font-size: 13px; color: #b7b9ac; margin: 0; padding-left: 18px; }
     .dice { display: inline-block; min-width: 22px; padding: 2px 5px; margin: 1px; border-radius: 4px; text-align: center; font-weight: 800; }
     .dice.a { background: #c0533f; } .dice.d { background: #4f86c6; }
-    .cardlist label { display: flex; gap: 8px; font-weight: 500; margin: 4px 0; }
-    .cardlist input { width: auto; }
+    .hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
+    .card { position: relative; display: block; cursor: pointer; border-radius: 9px; transition: transform .12s, box-shadow .12s; }
+    .card input { position: absolute; opacity: 0; pointer-events: none; }
+    .card-art { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 4px #0008); }
+    .card-art .eye { fill: #f3ead2; }
+    .card:hover { transform: translateY(-3px); }
+    .card:has(input:checked) { transform: translateY(-6px); box-shadow: 0 0 0 3px #f1d991; }
+    .card:has(input:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
+    .die { width: 30px; height: 30px; vertical-align: middle; margin: 1px; }
     kbd { padding: 1px 6px; border: 1px solid #ffffff30; border-bottom-width: 2px; border-radius: 4px; font: 700 11px/1.4 ui-monospace, monospace; color: #f0eee3; }
     .button[disabled], .button.busy { opacity: .55; cursor: not-allowed; }
     .button.busy { cursor: progress; }
@@ -279,8 +286,8 @@
             @php $r = $state['last_roll']; @endphp
             <div class="panel">
                 <h3>Last battle: {{ $name($r['from']) }} → {{ $name($r['to']) }}</h3>
-                @foreach ($r['attack'] as $d)<span class="dice a">{{ $d }}</span>@endforeach vs
-                @foreach ($r['defend'] as $d)<span class="dice d">{{ $d }}</span>@endforeach
+                @foreach ($r['attack'] as $d){!! App\Game\Cards::die($d, '#c0533f') !!}@endforeach <span class="small">vs</span>
+                @foreach ($r['defend'] as $d){!! App\Game\Cards::die($d, '#4f86c6') !!}@endforeach
                 <div class="small">Attacker lost {{ $r['lost_attacker'] }}, defender lost {{ $r['lost_defender'] }}.</div>
             </div>
         @endif
@@ -318,9 +325,12 @@
             @else
                 <form method="POST" action="{{ route('games.act', $game) }}" class="cardlist">
                     @csrf <input type="hidden" name="action" value="trade">
+                    <div class="hand">
                     @foreach ($hand as $i => $card)
-                        <label><input type="checkbox" name="cards[]" value="{{ $i }}"> {{ ucfirst($card['symbol']) }}{{ $card['territory'] ? ' · '.$name($card['territory']) : '' }}</label>
+                        <label class="card"><input type="checkbox" name="cards[]" value="{{ $i }}">{!! App\Game\Cards::svg($card, $map, $card['territory'] && $state['owners'][$card['territory']] === $me ? '+2' : null) !!}</label>
                     @endforeach
+                    </div>
+                    <p class="small" style="margin:6px 0 0">Sets: three alike, one of each, or any with a ★. <b>+2</b> marks territories you hold — trading it adds 2 armies there.</p>
                     @if ($myTurn && $phase === 'reinforce')<button class="button" type="submit">Trade selected</button>@endif
                 </form>
                 @if ($myTurn && $phase === 'reinforce' && $engine->findSet($me) !== null)
