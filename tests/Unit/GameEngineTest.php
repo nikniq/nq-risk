@@ -2,9 +2,11 @@
 
 namespace Tests\Unit;
 
+use App\Console\Commands\GameTournament;
 use App\Game\Engine;
 use App\Game\GameRuleException;
 use App\Game\Map;
+use App\Game\Odds;
 use App\Game\Pieces;
 use PHPUnit\Framework\TestCase;
 
@@ -347,6 +349,36 @@ class GameEngineTest extends TestCase
         foreach (range(0, 4) as $seat) {
             $this->assertStringContainsString(Pieces::color($seat), Pieces::svg($seat, 10, 10, 5));
         }
+    }
+
+    public function test_blitz_odds_match_known_values(): void
+    {
+        $this->assertEqualsWithDelta(0.4167, Odds::blitz(1, 1), 0.001);
+        // 3 vs 1, rolling until done: .6597 + .3403 × (.5787 + .4213 × .4167)
+        $this->assertEqualsWithDelta(0.9164, Odds::blitz(3, 1), 0.001);
+        $this->assertSame(1.0, Odds::blitz(5, 0));
+        $this->assertSame(0.0, Odds::blitz(0, 5));
+        $this->assertGreaterThan(Odds::blitz(8, 4), Odds::blitz(9, 4));
+    }
+
+    /** Difficulty must mean what it says: the player wins less as the AI gets harder. */
+    public function test_difficulty_levels_are_ordered_for_the_player(): void
+    {
+        mt_srand(20261209);
+        $rng = fn (int $min, int $max): int => mt_rand($min, $max);
+        $tournament = new GameTournament;
+        $rate = [];
+        foreach (Engine::DIFFICULTIES as $level) {
+            $wins = 0;
+            for ($g = 0; $g < 120; $g++) {
+                $engine = $tournament->play(['frontier', 'realms'][$g % 2], $level, 4, $me = $g % 4, $rng);
+                $wins += $engine->state['winner'] === $me ? 1 : 0;
+            }
+            $rate[$level] = $wins / 120;
+        }
+
+        $this->assertGreaterThan($rate['normal'], $rate['easy'], json_encode($rate));
+        $this->assertGreaterThan($rate['hard'], $rate['normal'], json_encode($rate));
     }
 
     /** Player 0 holds everything except Western Canada and Pampas, which player 1 holds. */

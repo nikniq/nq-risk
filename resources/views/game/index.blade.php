@@ -38,9 +38,9 @@
             <div class="field">
                 <label for="difficulty">Difficulty</label>
                 <select id="difficulty" name="difficulty" class="select">
-                    <option value="easy">Easy — cautious, never regroups</option>
-                    <option value="normal" selected>Normal</option>
-                    <option value="hard">Hard — relentless, breaks your region bonuses</option>
+                    <option value="easy">Easy — cautious, rarely attacks you</option>
+                    <option value="normal" selected>Normal — every commander for themselves</option>
+                    <option value="hard">Hard — the AIs focus on you and break your bonuses</option>
                 </select>
             </div>
             <button class="button primary" type="submit">Start campaign</button>

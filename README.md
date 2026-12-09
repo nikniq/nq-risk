@@ -70,6 +70,18 @@ Maps are data files in `app/Game/Maps/{id}.php` (regions, territories with x/y, 
 
 All rules run server-side in `app/Game/Engine.php` (state stored as JSON on the `games` table); the AI lives in `app/Game/Ai.php` and maps are loaded by `app/Game/Map.php`.
 
+## AI difficulty
+
+`php artisan game:tournament` plays AI-only games and reports how often a reference player (a Normal AI standing in for the human) beats each level. Run it after changing `app/Game/Ai.php`; a unit test also guards the ordering. Current calibration, 3 players (2 AI opponents, the lobby default):
+
+| Opponents | Player wins |
+|---|---|
+| Easy | ~72% |
+| Normal | ~33% (fair share) |
+| Hard | ~22% |
+
+Hard's edge comes from focusing on the human and only fighting other AIs at good odds. Pure aggression made AIs maul each other and the game *easier* — the tournament caught that.
+
 ## Multiplayer
 
 From the lobby, **Play with friends** creates a waiting room with an invite link and code (2–5 human seats, optionally plus AI). Friends join with an account or as guests; the host starts once at least two players are in. Only the player whose turn it is can move; AI seats play automatically between human turns.
