@@ -39,7 +39,7 @@ class Engine
      * @param  string|list<string>  $humans  one name (solo) or the human seats in order
      * @param  int  $opponents  number of AI players
      */
-    public const RULES = ['capitals', 'fog'];
+    public const RULES = ['capitals', 'fog', 'neutral'];
 
     public static function newGame(string|array $humans, int $opponents, ?Closure $rng = null, string $difficulty = 'normal', string $map = Map::DEFAULT, array $rules = []): self
     {
@@ -69,15 +69,24 @@ class Engine
             $players[] = ['name' => self::AI_NAMES[$i], 'ai' => true, 'alive' => true, 'cards' => []];
         }
 
+        // Neutral armies only make sense head-to-head: a passive third side.
+        $rules = array_values(array_intersect(self::RULES, $rules));
+        if (in_array('neutral', $rules, true) && $count !== 2) {
+            $rules = array_values(array_diff($rules, ['neutral']));
+        }
+        if (in_array('neutral', $rules, true)) {
+            $players[] = ['name' => 'Neutral', 'ai' => true, 'neutral' => true, 'alive' => true, 'cards' => []];
+        }
+
         $ids = $engine->shuffle($engine->map->ids());
         $owners = [];
         $armies = [];
         foreach ($ids as $i => $id) {
-            $owners[$id] = $i % $count;
-            $armies[$id] = 1;
+            $owners[$id] = $i % count($players);
+            $armies[$id] = empty($players[$owners[$id]]['neutral']) ? 1 : 2;
         }
 
-        foreach (array_keys($players) as $p) {
+        foreach (array_keys(array_filter($players, fn ($pl) => empty($pl['neutral']))) as $p) {
             $owned = array_keys(array_filter($owners, fn ($o) => $o === $p));
             $extra = $engine->map->armies[$count] - count($owned);
             for ($n = 0; $n < $extra; $n++) {
@@ -114,13 +123,13 @@ class Engine
             'stats' => array_fill(0, count($players), ['battles' => 0, 'conquered' => 0, 'destroyed' => 0, 'lost' => 0]),
             'history' => [],
             'difficulty' => $difficulty,
-            'rules' => array_values(array_intersect(self::RULES, $rules)),
+            'rules' => $rules,
             'capitals' => [],
         ];
 
         if ($engine->hasRule('capitals')) {
             // Each player's strongest starting territory becomes their capital.
-            foreach (array_keys($players) as $p) {
+            foreach (array_keys(array_filter($players, fn ($pl) => empty($pl['neutral']))) as $p) {
                 $owned = $engine->territoriesOf($p);
                 usort($owned, fn ($x, $y) => $armies[$y] <=> $armies[$x]);
                 $engine->state['capitals'][$p] = $owned[0];
@@ -145,6 +154,12 @@ class Engine
     public function capitals(): array
     {
         return $this->state['capitals'] ?? [];
+    }
+
+    /** A neutral seat holds territory but never takes a turn. */
+    public function isNeutral(int $seat): bool
+    {
+        return ! empty($this->state['players'][$seat]['neutral']);
     }
 
     public function isCapital(string $territory): bool
@@ -531,7 +546,7 @@ class Engine
                 $this->state['round']++;
                 $this->snapshot();
             }
-        } while (! $this->state['players'][$p]['alive']);
+        } while (! $this->state['players'][$p]['alive'] || $this->isNeutral($p));
 
         $this->state['turn'] = $p;
         $this->startTurn();
@@ -638,7 +653,7 @@ class Engine
         array_push($this->state['players'][$victor]['cards'], ...$this->state['players'][$loser]['cards']);
         $this->state['players'][$loser]['cards'] = [];
 
-        $alive = array_keys(array_filter($this->state['players'], fn ($pl) => $pl['alive']));
+        $alive = array_keys(array_filter($this->state['players'], fn ($pl) => $pl['alive'] && empty($pl['neutral'])));
         if (count($alive) === 1 && ! $this->isOver()) {
             $this->declareWinner($victor, "{$this->name($victor)} rules the world!");
         }

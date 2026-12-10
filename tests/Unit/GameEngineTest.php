@@ -455,6 +455,44 @@ class GameEngineTest extends TestCase
         $this->assertNull($engine->visibleTo(1), 'the fog lifts when the game ends');
     }
 
+    public function test_neutral_armies_hold_land_but_never_take_a_turn(): void
+    {
+        $engine = Engine::newGame('Tester', 1, rules: ['neutral', 'capitals']);
+
+        $this->assertCount(3, $engine->state['players']);
+        $this->assertTrue($engine->isNeutral(2));
+        $neutral = $engine->territoriesOf(2);
+        $this->assertNotEmpty($neutral);
+        foreach ($neutral as $t) {
+            $this->assertSame(2, $engine->state['armies'][$t]);
+        }
+        $this->assertArrayNotHasKey(2, $engine->capitals(), 'neutrals have no capital');
+        $this->assertSame([], array_diff(['capitals', 'fog'], Engine::newGame('T', 2, rules: ['neutral', 'capitals', 'fog'])->state['rules']));
+        $this->assertNotContains('neutral', Engine::newGame('T', 2, rules: ['neutral'])->state['rules'], 'only for 2 players');
+
+        // The AI never hands the turn to the neutral seat, and the game still ends.
+        $engine->state['players'][0]['ai'] = true;
+        for ($i = 0; $i < 80 && ! $engine->isOver(); $i++) {
+            $this->assertNotSame(2, $engine->current());
+            $engine->runAi(simulate: true);
+        }
+        $this->assertTrue($engine->isOver());
+        $this->assertNotSame(2, $engine->state['winner']);
+    }
+
+    public function test_beating_the_only_rival_wins_even_while_neutrals_hold_land(): void
+    {
+        $engine = $this->duel(attackers: 10, defenders: 1);
+        $engine->state['players'][] = ['name' => 'Neutral', 'ai' => true, 'neutral' => true, 'alive' => true, 'cards' => []];
+        $engine->state['owners']['pampas'] = 2; // player 1 now holds only Western Canada
+        $engine->state['owners']['china'] = 2;
+        $engine->state['phase'] = 'attack';
+        $engine = new Engine($engine->state, $this->scripted([6, 6, 6, 1]));
+        $engine->attack('alaska', 'western_canada', 3);
+
+        $this->assertSame(0, $engine->state['winner']);
+    }
+
     private function duel(int $attackers, int $defenders): Engine
     {
         $engine = Engine::newGame('Tester', 1);

@@ -86,6 +86,7 @@ All rules run server-side in `app/Game/Engine.php` (state stored as JSON on the 
 Optional for solo and multiplayer campaigns, chosen in the lobby:
 
 - **★ Capitals:** each player's strongest starting territory becomes their capital. Holding every capital at once wins immediately, even with rivals still alive. Capitals are fortified (+1 on the defender's best die), and losing yours doesn't knock you out. The AI values capitals highly.
+- **Neutral armies** (2-player games only): a grey third side deals in with 2 armies per territory. It never attacks, reinforces or takes a turn, but it blocks the way. You win by knocking out your one real rival.
 - **Fog of war:** you only see army counts on your territories and their neighbours. Hidden counts are stripped on the server, so they never reach the browser. The fog lifts when the game ends or you're eliminated.
 
 ## AI difficulty

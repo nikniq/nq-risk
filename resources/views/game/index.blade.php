@@ -110,7 +110,7 @@
                         $mySeat = $g->isMultiplayer() ? $g->players->first(fn ($p) => auth()->id() ? $p->user_id === auth()->id() : $p->guest_token === session(App\Support\GuestPlayer::SESSION_KEY))?->seat : 0;
                         $yourTurn = $g->status === 'active' && $mySeat !== null && $g->state['turn'] === $mySeat;
                     @endphp
-                    <span class="small">{!! $yourTurn ? '<b style="color:#f1d991">Your turn</b>' : e(ucfirst($g->status)) !!} · {{ App\Game\Map::get($g->state['map'] ?? App\Game\Map::LEGACY)->name }} · {{ ucfirst($g->state['difficulty'] ?? 'normal') }}{{ in_array('capitals', $g->state['rules'] ?? []) ? ' · ★ Capitals' : '' }}{{ in_array('fog', $g->state['rules'] ?? []) ? ' · Fog' : '' }} · round {{ $g->state['round'] }} · {{ count($g->state['players']) }} players · {{ $g->updated_at->diffForHumans() }}</span>
+                    <span class="small">{!! $yourTurn ? '<b style="color:#f1d991">Your turn</b>' : e(ucfirst($g->status)) !!} · {{ App\Game\Map::get($g->state['map'] ?? App\Game\Map::LEGACY)->name }} · {{ ucfirst($g->state['difficulty'] ?? 'normal') }}{{ in_array('capitals', $g->state['rules'] ?? []) ? ' · ★ Capitals' : '' }}{{ in_array('fog', $g->state['rules'] ?? []) ? ' · Fog' : '' }}{{ in_array('neutral', $g->state['rules'] ?? []) ? ' · Neutrals' : '' }} · round {{ $g->state['round'] }} · {{ count(array_filter($g->state['players'], fn ($pl) => empty($pl['neutral']))) }} players · {{ $g->updated_at->diffForHumans() }}</span>
                 @endif
             </div>
         @empty

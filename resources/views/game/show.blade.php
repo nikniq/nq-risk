@@ -27,6 +27,9 @@
     .odds { margin: 8px 0 2px; font-size: 14px; color: #d6d7ce; min-height: 20px; }
     .odds b { color: #f1d991; }
     .map .capital { stroke: #0b1826; stroke-width: 2.5; paint-order: stroke; pointer-events: none; }
+    .map .node.neutral .piece { fill: #8b8f86; }
+    .map .node.neutral .count { fill: #10140f; }
+    .player.neutral svg * { fill: #8b8f86; }
     .map .node.fogged .piece { fill-opacity: .45; }
     .map .node.fogged .count { fill: #e8e6da; }
     .map .badge { font-size: 20px; font-weight: 800; fill: #f1d991; paint-order: stroke; stroke: #0b1826; stroke-width: 5px; pointer-events: none; }
@@ -96,7 +99,7 @@
     $capitals = $engine->capitals();
 @endphp
 
-<div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif</div>
+<div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif @if ($engine->hasRule('neutral')) · Neutrals @endif</div>
 
 @if ($state['winner'] !== null)
     <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }} turnbar" style="margin: 12px 0">
@@ -167,7 +170,7 @@
             @foreach ($map->territories as $id => $t)
                 @php $owner = $state['owners'][$id]; @endphp
                 @php $count = $seen($id); $capitalOf = array_search($id, $capitals, true); @endphp
-                <g class="node {{ $count === null ? 'fogged' : '' }}" data-id="{{ $id }}" data-owner="{{ $owner }}" data-x="{{ $t['x'] }}" data-y="{{ $t['y'] }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $count ?? 'unknown' }} armies{{ $capitalOf !== false ? ', capital of '.$engine->name($capitalOf) : '' }}">
+                <g class="node {{ $count === null ? 'fogged' : '' }} {{ $engine->isNeutral($owner) ? 'neutral' : '' }}" data-id="{{ $id }}" data-owner="{{ $owner }}" data-x="{{ $t['x'] }}" data-y="{{ $t['y'] }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $count ?? 'unknown' }} armies{{ $capitalOf !== false ? ', capital of '.$engine->name($capitalOf) : '' }}">
                     <title>{{ $t['name'] }} · {{ $map->regions[$t['region']]['name'] }} · {{ $engine->name($owner) }} · {{ $count ?? '?' }} armies{{ $capitalOf !== false ? ' · ★ capital of '.$engine->name($capitalOf) : '' }}</title>
                     <circle class="ring" cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="35" fill="none" stroke="{{ $map->regions[$t['region']]['color'] }}" stroke-width="4" />
                     {!! App\Game\Pieces::svg($owner, $t['x'], $t['y'], 26) !!}
@@ -225,7 +228,7 @@
                             @csrf <input type="hidden" name="action" value="place_many">
                             <div class="row">
                                 <button class="button primary" type="submit" id="queue-confirm" data-key="enter" disabled>Confirm placement</button>
-                                <button class="button" type="button" id="queue-reset" data-key="r" style="max-width:90px">Reset</button>
+                                <button class="button" type="button" id="queue-reset" data-key="r" style="max-width:76px;flex:0 0 76px">Reset</button>
                             </div>
                         </form>
                     </div>
@@ -310,7 +313,7 @@
             </div>
         @endif
 
-        @if ($engine->hasRule('capitals') || $engine->hasRule('fog'))
+        @if ($engine->state['rules'] ?? [])
             <div class="panel">
                 <h3>Campaign rules</h3>
                 @if ($engine->hasRule('capitals'))
@@ -318,6 +321,9 @@
                     @foreach ($capitals as $seat => $cap)
                         <div class="region-row"><span>{!! App\Game\Pieces::icon($seat, 12) !!} {{ $name($cap) }}</span><span class="small">{{ $state['owners'][$cap] === $seat ? 'held' : 'taken by '.$engine->name($state['owners'][$cap]) }}</span></div>
                     @endforeach
+                @endif
+                @if ($engine->hasRule('neutral'))
+                    <p class="small" style="margin:8px 0 0"><b>Neutral armies:</b> grey territories never attack or reinforce, but block the way.</p>
                 @endif
                 @if ($engine->hasRule('fog'))
                     <p class="small" style="margin:8px 0 0"><b>Fog of war:</b> you only see army counts on your territories and their neighbours.</p>
@@ -328,6 +334,14 @@
         <div class="panel">
             <h3>Players</h3>
             @foreach ($state['players'] as $i => $pl)
+                @if (! empty($pl['neutral']))
+                    <div class="player neutral {{ $pl['alive'] ? '' : 'dead' }}">
+                        {!! App\Game\Pieces::icon($i, 16) !!}
+                        <span>Neutral <span class="small">· never moves</span></span>
+                        <span class="small" style="margin-left:auto">{{ count($engine->territoriesOf($i)) }} terr</span>
+                    </div>
+                    @continue
+                @endif
                 <div class="player {{ $pl['alive'] ? '' : 'dead' }}">
                     {!! App\Game\Pieces::icon($i, 16) !!}
                     <span>{{ $pl['name'] }}{{ $i === $me ? ' (you)' : '' }}{{ $pl['ai'] ? ' · AI' : '' }}{{ $i === $state['turn'] && $state['winner'] === null ? ' ◂' : '' }}</span>
