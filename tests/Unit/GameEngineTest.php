@@ -493,6 +493,61 @@ class GameEngineTest extends TestCase
         $this->assertSame(0, $engine->state['winner']);
     }
 
+    public function test_every_player_gets_a_secret_mission(): void
+    {
+        foreach (Map::available() as $map) {
+            $engine = Engine::newGame('Tester', 3, map: $map, rules: ['missions']);
+            $this->assertCount(4, $engine->state['missions'], $map);
+            foreach (array_keys($engine->state['players']) as $seat) {
+                $this->assertNotEmpty($engine->missionText($seat));
+                [$have, $need] = $engine->missionProgress($seat);
+                $this->assertLessThan($need, $have, "$map: nobody starts with their mission done");
+                if ($engine->mission($seat)['type'] === 'destroy') {
+                    $this->assertNotSame($seat, $engine->mission($seat)['target']);
+                }
+            }
+        }
+    }
+
+    public function test_completing_a_region_mission_wins(): void
+    {
+        $engine = $this->duel(attackers: 10, defenders: 1);
+        $engine->state['rules'] = ['missions'];
+        $engine->state['missions'] = [0 => ['type' => 'regions', 'regions' => ['north_america', 'south_america']], 1 => ['type' => 'territories', 'count' => 30]];
+        $engine->state['owners']['pampas'] = 0;
+        $engine->state['owners']['china'] = 1; // player 1 stays alive
+        $engine->state['phase'] = 'attack';
+        $engine = new Engine($engine->state, $this->scripted([6, 6, 6, 1]));
+        $engine->attack('alaska', 'western_canada', 3);
+
+        $this->assertSame(0, $engine->state['winner']);
+        $this->assertTrue($engine->state['players'][1]['alive']);
+        $this->assertStringContainsString('secret mission', $engine->state['log'][0]['text']);
+    }
+
+    public function test_destroy_mission_needs_your_own_hand_on_the_kill(): void
+    {
+        $engine = $this->duel(attackers: 10, defenders: 1);
+        $engine->state['rules'] = ['missions'];
+        $engine->state['missions'] = [0 => ['type' => 'destroy', 'target' => 1]];
+        $this->assertSame([0, 1], $engine->missionProgress(0));
+        $engine->state['stats'][1]['out_by'] = 0;
+        $engine->state['players'][1]['alive'] = false;
+        $this->assertTrue((fn () => $this->missionComplete(0))->call($engine));
+    }
+
+    public function test_mission_games_play_to_completion(): void
+    {
+        foreach ([2, 3, 4] as $players) {
+            $engine = Engine::newGame('Bot', $players - 1, rules: ['missions']);
+            $engine->state['players'][0]['ai'] = true;
+            for ($i = 0; $i < 80 && ! $engine->isOver(); $i++) {
+                $engine->runAi(simulate: true);
+            }
+            $this->assertTrue($engine->isOver(), "$players-player mission game did not finish");
+        }
+    }
+
     private function duel(int $attackers, int $defenders): Engine
     {
         $engine = Engine::newGame('Tester', 1);

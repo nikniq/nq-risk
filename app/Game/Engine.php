@@ -39,7 +39,7 @@ class Engine
      * @param  string|list<string>  $humans  one name (solo) or the human seats in order
      * @param  int  $opponents  number of AI players
      */
-    public const RULES = ['capitals', 'fog', 'neutral'];
+    public const RULES = ['capitals', 'fog', 'neutral', 'missions'];
 
     public static function newGame(string|array $humans, int $opponents, ?Closure $rng = null, string $difficulty = 'normal', string $map = Map::DEFAULT, array $rules = []): self
     {
@@ -127,6 +127,10 @@ class Engine
             'capitals' => [],
         ];
 
+        if ($engine->hasRule('missions')) {
+            $engine->dealMissions();
+        }
+
         if ($engine->hasRule('capitals')) {
             // Each player's strongest starting territory becomes their capital.
             foreach (array_keys(array_filter($players, fn ($pl) => empty($pl['neutral']))) as $p) {
@@ -160,6 +164,107 @@ class Engine
     public function isNeutral(int $seat): bool
     {
         return ! empty($this->state['players'][$seat]['neutral']);
+    }
+
+    /** @return array{type: string, regions?: list<string>, count?: int, target?: int}|null */
+    public function mission(int $seat): ?array
+    {
+        return $this->state['missions'][$seat] ?? null;
+    }
+
+    public function missionText(int $seat): ?string
+    {
+        $m = $this->mission($seat);
+
+        return match ($m['type'] ?? null) {
+            'regions' => 'Hold all of '.implode(' and ', array_map(fn ($r) => $this->map->regions[$r]['name'], $m['regions'])).'.',
+            'territories' => "Hold {$m['count']} territories.",
+            'destroy' => "Eliminate {$this->name($m['target'])}. If someone else gets there first, hold ".$this->missionFallback().' territories instead.',
+            default => null,
+        };
+    }
+
+    /** Mission progress as [have, need] for the progress bar. */
+    public function missionProgress(int $seat): ?array
+    {
+        $m = $this->mission($seat);
+        if ($m === null) {
+            return null;
+        }
+        $mine = $this->territoriesOf($seat);
+
+        return match ($m['type']) {
+            'regions' => [count(array_intersect($mine, $this->missionTerritories($m))), count($this->missionTerritories($m))],
+            'territories' => [min(count($mine), $m['count']), $m['count']],
+            'destroy' => $this->state['players'][$m['target']]['alive']
+                ? [count($this->territoriesOf($m['target'])) === 0 ? 1 : 0, 1]
+                : [min(count($mine), $this->missionFallback()), $this->missionFallback()],
+        };
+    }
+
+    private function missionTerritories(array $m): array
+    {
+        return array_merge(...array_map(fn ($r) => $this->map->regionTerritories($r), $m['regions']));
+    }
+
+    private function missionFallback(): int
+    {
+        return (int) ceil(count($this->state['owners']) * 0.6);
+    }
+
+    private function missionComplete(int $seat): bool
+    {
+        $m = $this->mission($seat);
+        if ($m === null) {
+            return false;
+        }
+        $mine = $this->territoriesOf($seat);
+
+        return match ($m['type']) {
+            'regions' => array_diff($this->missionTerritories($m), $mine) === [],
+            'territories' => count($mine) >= $m['count'],
+            'destroy' => ($this->state['stats'][$m['target']]['out_by'] ?? null) === $seat
+                || (! $this->state['players'][$m['target']]['alive'] && count($mine) >= $this->missionFallback()),
+        };
+    }
+
+    /**
+     * One hidden goal per real player: two regions totalling 35–55% of the
+     * map, 60% of all territories, or (3+ players) eliminating a rival.
+     */
+    private function dealMissions(): void
+    {
+        $regions = array_keys($this->map->regions);
+        $total = count($this->state['owners']);
+        $pairs = [];
+        foreach ($regions as $i => $a) {
+            foreach (array_slice($regions, $i + 1) as $b) {
+                $size = count($this->map->regionTerritories($a)) + count($this->map->regionTerritories($b));
+                if ($size >= $total * 0.35 && $size <= $total * 0.55) {
+                    $pairs[] = [$a, $b];
+                }
+            }
+        }
+
+        $seats = array_keys(array_filter($this->state['players'], fn ($pl) => empty($pl['neutral'])));
+        $pool = [['type' => 'territories', 'count' => $this->missionFallback()]];
+        foreach ($this->shuffle($pairs) as $pair) {
+            $pool[] = ['type' => 'regions', 'regions' => $pair];
+        }
+
+        foreach ($this->shuffle($seats) as $n => $seat) {
+            $rivals = array_values(array_diff($seats, [$seat]));
+            $options = $pool;
+            if (count($seats) >= 3) {
+                $options[] = ['type' => 'destroy', 'target' => $rivals[$this->roll(0, count($rivals) - 1)]];
+            }
+            $mission = $options[$this->roll(0, count($options) - 1)];
+            if ($mission['type'] === 'regions') {
+                $pool = array_values(array_filter($pool, fn ($m) => $m !== $mission)) ?: $pool; // no two players share a pair
+            }
+            $this->state['missions'][$seat] = $mission;
+        }
+        ksort($this->state['missions']);
     }
 
     public function isCapital(string $territory): bool
@@ -621,6 +726,9 @@ class Engine
         if ($this->territoriesOf($defender) === []) {
             $this->eliminate($defender, $p);
         }
+        if (! $this->isOver() && $this->missionComplete($p)) {
+            $this->declareWinner($p, "{$this->name($p)} completed their secret mission: ".$this->missionText($p));
+        }
         if ($this->isOver()) {
             $this->state['armies'][$to] = $this->state['armies'][$from] - 1;
             $this->state['armies'][$from] = 1;
@@ -649,6 +757,7 @@ class Engine
     {
         $this->state['players'][$loser]['alive'] = false;
         $this->state['stats'][$loser]['out_round'] = $this->state['round'];
+        $this->state['stats'][$loser]['out_by'] = $victor;
         $this->log("{$this->name($loser)} has been eliminated by {$this->name($victor)}.");
         array_push($this->state['players'][$victor]['cards'], ...$this->state['players'][$loser]['cards']);
         $this->state['players'][$loser]['cards'] = [];

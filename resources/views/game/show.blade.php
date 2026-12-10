@@ -26,6 +26,9 @@
     .quick .button { min-height: 32px; font-size: 13px; margin-top: 6px; }
     .odds { margin: 8px 0 2px; font-size: 14px; color: #d6d7ce; min-height: 20px; }
     .odds b { color: #f1d991; }
+    .mission { border-color: #c4b5fd55; }
+    .bar { height: 8px; border-radius: 99px; background: #ffffff14; overflow: hidden; }
+    .bar span { display: block; height: 100%; background: #c4b5fd; border-radius: 99px; }
     .map .capital { stroke: #0b1826; stroke-width: 2.5; paint-order: stroke; pointer-events: none; }
     .map .node.neutral .piece { fill: #8b8f86; }
     .map .node.neutral .count { fill: #10140f; }
@@ -99,7 +102,7 @@
     $capitals = $engine->capitals();
 @endphp
 
-<div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif @if ($engine->hasRule('neutral')) · Neutrals @endif</div>
+<div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif @if ($engine->hasRule('neutral')) · Neutrals @endif @if ($engine->hasRule('missions')) · Missions @endif</div>
 
 @if ($state['winner'] !== null)
     <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }} turnbar" style="margin: 12px 0">
@@ -313,6 +316,24 @@
             </div>
         @endif
 
+        @if ($engine->hasRule('missions') && $engine->mission($me) && $state['winner'] === null)
+            @php [$have, $need] = $engine->missionProgress($me); @endphp
+            <div class="panel mission">
+                <h3>🗝 Your secret mission</h3>
+                <p class="small" style="margin:0 0 8px">{{ $engine->missionText($me) }}</p>
+                <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="{{ $need }}" aria-valuenow="{{ $have }}" aria-label="Mission progress"><span style="width: {{ $need ? round($have / $need * 100) : 0 }}%"></span></div>
+                <p class="small" style="margin:6px 0 0">{{ $have }} / {{ $need }} · Complete it to win at once. Rivals have missions too.</p>
+            </div>
+        @endif
+        @if ($engine->hasRule('missions') && $state['winner'] !== null)
+            <div class="panel">
+                <h3>Secret missions revealed</h3>
+                @foreach ($state['missions'] ?? [] as $seat => $m)
+                    <p class="small" style="margin:0 0 6px">{!! App\Game\Pieces::icon($seat, 12) !!} <b>{{ $engine->name($seat) }}</b>: {{ $engine->missionText($seat) }}</p>
+                @endforeach
+            </div>
+        @endif
+
         @if ($engine->state['rules'] ?? [])
             <div class="panel">
                 <h3>Campaign rules</h3>
@@ -321,6 +342,9 @@
                     @foreach ($capitals as $seat => $cap)
                         <div class="region-row"><span>{!! App\Game\Pieces::icon($seat, 12) !!} {{ $name($cap) }}</span><span class="small">{{ $state['owners'][$cap] === $seat ? 'held' : 'taken by '.$engine->name($state['owners'][$cap]) }}</span></div>
                     @endforeach
+                @endif
+                @if ($engine->hasRule('missions'))
+                    <p class="small" style="margin:8px 0 0"><b>Secret missions:</b> every commander has a hidden goal. The first to complete theirs wins, as does conquering the world.</p>
                 @endif
                 @if ($engine->hasRule('neutral'))
                     <p class="small" style="margin:8px 0 0"><b>Neutral armies:</b> grey territories never attack or reinforce, but block the way.</p>

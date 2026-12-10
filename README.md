@@ -87,6 +87,7 @@ Optional for solo and multiplayer campaigns, chosen in the lobby:
 
 - **★ Capitals:** each player's strongest starting territory becomes their capital. Holding every capital at once wins immediately, even with rivals still alive. Capitals are fortified (+1 on the defender's best die), and losing yours doesn't knock you out. The AI values capitals highly.
 - **Neutral armies** (2-player games only): a grey third side deals in with 2 armies per territory. It never attacks, reinforces or takes a turn, but it blocks the way. You win by knocking out your one real rival.
+- **Secret missions:** each real player gets a hidden goal: hold two regions (35–55% of the map), hold 60% of all territories, or (3+ players) eliminate a named rival. If that rival falls to someone else, the goal becomes the 60% one. Completing it wins at once. Your mission and progress show on the board, and everyone's is revealed at the end.
 - **Fog of war:** you only see army counts on your territories and their neighbours. Hidden counts are stripped on the server, so they never reach the browser. The fog lifts when the game ends or you're eliminated.
 
 ## AI difficulty
