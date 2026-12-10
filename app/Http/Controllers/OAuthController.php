@@ -4,121 +4,121 @@ namespace App\Http\Controllers;
 
 use App\Models\SocialAccount;
 use App\Models\User;
-use App\Socialite\NikniqProvider;
+use App\Support\OAuthProviders;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
-use Laravel\Socialite\Facades\Socialite;
-use Laravel\Socialite\Two\AbstractProvider;
+use Laravel\Socialite\Two\InvalidStateException;
 use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirectResponse;
+use Throwable;
 
+/**
+ * Sign in with Google or Nikniq. Signed out, it signs in (or creates an
+ * account); signed in, it links the provider to the current account.
+ */
 class OAuthController extends Controller
 {
     public function redirect(string $provider): SymfonyRedirectResponse
     {
-        if (! $this->isConfigured($provider)) {
-            return redirect()->route('login')->withErrors([
-                'oauth' => ucfirst($provider).' sign-in is not configured yet.',
-            ]);
+        if (! OAuthProviders::isConfigured($provider)) {
+            return $this->fail(OAuthProviders::label($provider).' sign-in is not configured yet.');
         }
 
-        return $this->driver($provider)->redirect();
+        return OAuthProviders::driver($provider)->redirect();
     }
 
     public function callback(string $provider): RedirectResponse
     {
-        if (! $this->isConfigured($provider)) {
-            return redirect()->route('login')->withErrors([
-                'oauth' => ucfirst($provider).' sign-in is not configured yet.',
-            ]);
+        $label = OAuthProviders::label($provider);
+        if (! OAuthProviders::isConfigured($provider)) {
+            return $this->fail("$label sign-in is not configured yet.");
         }
-
         if (request()->filled('error')) {
-            return redirect()->route('login')->withErrors([
-                'oauth' => 'The identity provider did not complete sign-in.',
-            ]);
+            return $this->fail("$label sign-in was cancelled or refused.");
         }
 
-        $identity = $this->driver($provider)->user();
-        $raw = $identity->getRaw();
-        $email = $identity->getEmail();
-        $emailVerified = $provider === 'google'
-            ? filter_var($raw['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN)
-            : filter_var(data_get($raw, config('services.nikniq.email_verified_path')), FILTER_VALIDATE_BOOLEAN);
+        try {
+            $identity = OAuthProviders::driver($provider)->user();
+        } catch (InvalidStateException) {
+            return $this->fail("The $label sign-in session expired. Please try again.");
+        } catch (Throwable $e) {
+            Log::warning('OAuth callback failed', ['provider' => $provider, 'error' => $e->getMessage()]);
 
-        if (! $identity->getId() || ! is_string($email) || ! filter_var($email, FILTER_VALIDATE_EMAIL) || ! $emailVerified) {
-            return redirect()->route('login')->withErrors([
-                'oauth' => 'The identity provider did not return a verified email address.',
-            ]);
+            return $this->fail("$label sign-in failed. Please try again.");
         }
 
-        $email = Str::lower($email);
-        $socialAccount = SocialAccount::query()
+        if (! $identity->getId()) {
+            return $this->fail("$label did not identify your account.");
+        }
+
+        $existing = SocialAccount::query()
             ->where('provider', $provider)
-            ->where('provider_user_id', $identity->getId())
+            ->where('provider_user_id', (string) $identity->getId())
             ->first();
 
-        if ($socialAccount) {
-            Auth::login($socialAccount->user);
+        if (Auth::check()) {
+            return $this->link(Auth::user(), $provider, (string) $identity->getId(), $existing);
+        }
+
+        if ($existing) {
+            if ($existing->user->isSuspended()) {
+                return $this->fail('This account is suspended.');
+            }
+            Auth::login($existing->user, remember: true);
             request()->session()->regenerate();
 
             return redirect()->intended(route('game'));
         }
 
+        $raw = $identity->getRaw();
+        $email = $identity->getEmail();
+        $verified = $provider === 'google'
+            ? filter_var($raw['email_verified'] ?? false, FILTER_VALIDATE_BOOLEAN)
+            : filter_var(data_get($raw, config('services.nikniq.email_verified_path')), FILTER_VALIDATE_BOOLEAN);
+
+        if (! is_string($email) || ! filter_var($email, FILTER_VALIDATE_EMAIL) || ! $verified) {
+            return $this->fail("$label did not return a verified email address.");
+        }
+
+        $email = Str::lower($email);
         if (User::query()->where('email', $email)->exists()) {
-            return redirect()->route('login')->withErrors([
-                'oauth' => 'An account already uses this email. Sign in with that account before linking a provider.',
-            ]);
+            return $this->fail("An account already uses this email. Sign in with it, then connect $label from your profile.");
         }
 
         DB::transaction(function () use ($identity, $provider, $email): void {
             $user = User::create([
                 'name' => Str::limit($identity->getName() ?: Str::before($email, '@'), 255, ''),
                 'email' => $email,
-                'password' => Str::random(64),
+                'password' => null,
             ]);
-
             $user->forceFill(['email_verified_at' => now()])->save();
+            $user->socialAccounts()->create(['provider' => $provider, 'provider_user_id' => (string) $identity->getId()]);
 
-            SocialAccount::create([
-                'user_id' => $user->id,
-                'provider' => $provider,
-                'provider_user_id' => $identity->getId(),
-            ]);
-
-            Auth::login($user);
+            Auth::login($user, remember: true);
             request()->session()->regenerate();
         });
 
         return redirect()->intended(route('game'));
     }
 
-    private function driver(string $provider): AbstractProvider
+    private function link(User $user, string $provider, string $providerId, ?SocialAccount $existing): RedirectResponse
     {
-        if ($provider === 'google') {
-            return Socialite::driver('google')->scopes(['openid', 'email', 'profile']);
+        $label = OAuthProviders::label($provider);
+        if ($existing && $existing->user_id !== $user->id) {
+            return redirect()->route('profile')->withErrors(['oauth' => "That $label account is already connected to another commander."]);
+        }
+        if (! $existing) {
+            $user->socialAccounts()->where('provider', $provider)->delete();
+            $user->socialAccounts()->create(['provider' => $provider, 'provider_user_id' => $providerId]);
         }
 
-        return Socialite::buildProvider(
-            NikniqProvider::class,
-            config('services.nikniq')
-        )->scopes(config('services.nikniq.scopes'))->enablePKCE();
+        return redirect()->route('profile')->with('status', "$label connected.");
     }
 
-    private function isConfigured(string $provider): bool
+    private function fail(string $message): RedirectResponse
     {
-        if ($provider === 'google') {
-            return filled(config('services.google.client_id'))
-                && filled(config('services.google.client_secret'));
-        }
-
-        $config = config('services.nikniq');
-
-        return filled($config['client_id'] ?? null)
-            && filled($config['client_secret'] ?? null)
-            && filled($config['authorization_url'] ?? null)
-            && filled($config['token_url'] ?? null)
-            && filled($config['user_url'] ?? null);
+        return redirect()->route(Auth::check() ? 'profile' : 'login')->withErrors(['oauth' => $message]);
     }
 }

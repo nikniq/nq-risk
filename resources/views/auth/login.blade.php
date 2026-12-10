@@ -27,11 +27,7 @@
         <div style="margin-top:20px"><button class="button primary" type="submit">Sign in</button></div>
     </form>
 
-    <div class="separator">or continue with</div>
-    <div class="social">
-        <a class="button" href="{{ route('oauth.redirect', 'google') }}">Continue with Google</a>
-        <a class="button" href="{{ route('oauth.redirect', 'nikniq') }}">Continue with Nikniq</a>
-    </div>
+    @include('auth._social', ['lead' => 'or continue with'])
     <p class="small" style="margin-top:22px">New commander? <a href="{{ route('register') }}">Create an account</a></p>
 </section>
 @endsection

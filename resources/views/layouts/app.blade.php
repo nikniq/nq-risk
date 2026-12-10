@@ -46,6 +46,25 @@
         .territory strong { display: block; margin-bottom: 8px; color: #e8dfbf; }
         .campaign-row { display: flex; flex-direction: column; padding: 8px 0; border-bottom: 1px solid #ffffff12; }
         .select { width: 100%; padding: 12px 13px; border: 1px solid #ffffff25; border-radius: 7px; color: #f0eee3; background: #0e130f; font: inherit; }
+        .sheet { padding: 22px; border: 1px solid #ffffff1c; border-radius: 12px; background: #171d19e8; margin-bottom: 16px; }
+        .sheet h2 { font-size: 19px; }
+        .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 18px 0; }
+        .stat { padding: 16px; border: 1px solid #ffffff1c; border-radius: 10px; background: #ffffff06; }
+        .stat b { display: block; font-size: 30px; color: #f1d991; line-height: 1.1; }
+        .stat span { color: #a7aa9e; font-size: 13px; }
+        .table { width: 100%; border-collapse: collapse; font-size: 14px; }
+        .table th { text-align: left; color: #a7aa9e; font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; padding: 8px 10px; border-bottom: 1px solid #ffffff22; }
+        .table td { padding: 10px; border-bottom: 1px solid #ffffff10; vertical-align: middle; }
+        .table-wrap { overflow-x: auto; }
+        .tag { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 700; border: 1px solid #ffffff30; color: #d6d7ce; }
+        .tag.good { border-color: #859b63; color: #d4e5b3; } .tag.bad { border-color: #bd5b49; color: #ffc1b5; } .tag.gold { border-color: #d3b86e; color: #f1d991; }
+        .inline { display: inline; } .btn-sm { min-height: 32px; padding: 0 12px; font-size: 13px; }
+        .button.danger { border-color: #bd5b49; color: #ffc1b5; }
+        .tabs { display: flex; gap: 6px; margin: 0 0 18px; flex-wrap: wrap; }
+        .tabs a { padding: 8px 14px; border-radius: 8px; color: #d6d7ce; text-decoration: none; border: 1px solid transparent; }
+        .tabs a.on { border-color: #d3b86e; color: #f1d991; }
+        .pager { display: flex; gap: 12px; margin-top: 14px; }
         footer { padding: 20px 0 34px; border-top: 1px solid #ffffff18; color: #838a7e; font-size: 13px; }
         @media (max-width: 650px) { .shell { width: min(100% - 28px, 1120px); } main { padding-top: 38px; } .card { padding: 24px; } .board { grid-template-columns: 1fr; } }
     </style>
@@ -57,7 +76,9 @@
             <a class="brand" href="{{ route('home') }}"><span class="brand-mark">N</span><span>{{ config('app.name', 'NQ RISK') }}</span></a>
             <nav class="nav">
                 @auth
-                    <span class="small">{{ auth()->user()->name }}</span>
+                    <a href="{{ route('game') }}">Play</a>
+                    @if (auth()->user()->is_admin)<a href="{{ route('admin.dashboard') }}">Admin</a>@endif
+                    <a href="{{ route('profile') }}">{{ auth()->user()->name }}</a>
                     <form method="POST" action="{{ route('logout') }}">@csrf<button class="button" type="submit">Sign out</button></form>
                 @else
                     <a href="{{ route('game') }}">Play</a>

@@ -1,10 +1,12 @@
 <?php
 
+use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\MultiplayerController;
 use App\Http\Controllers\OAuthController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Middleware\EnsureVerifiedWhenSignedIn;
 use Illuminate\Support\Facades\Route;
 
@@ -55,4 +57,24 @@ Route::middleware(EnsureVerifiedWhenSignedIn::class)->group(function () {
     Route::post('/games/{game}/skip', [MultiplayerController::class, 'skip'])->middleware('throttle:20,1')->name('multi.skip');
     Route::post('/games/{game}/leave', [MultiplayerController::class, 'leave'])->name('multi.leave');
     Route::post('/games/{game}/seats/{seat}/ai', [MultiplayerController::class, 'replaceWithAi'])->whereNumber('seat')->name('multi.ai');
+});
+
+Route::middleware(['auth', 'verified'])->group(function () {
+    Route::get('/profile', [ProfileController::class, 'show'])->name('profile');
+    Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::put('/profile/password', [ProfileController::class, 'password'])->middleware('throttle:6,1')->name('profile.password');
+    Route::delete('/profile/providers/{provider}', [ProfileController::class, 'disconnect'])
+        ->whereIn('provider', ['google', 'nikniq'])
+        ->name('profile.disconnect');
+    Route::delete('/profile', [ProfileController::class, 'destroy'])->middleware('throttle:6,1')->name('profile.destroy');
+});
+
+Route::middleware(['auth', 'verified', 'admin'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
+    Route::get('/users', [AdminController::class, 'users'])->name('users');
+    Route::get('/users/{user}', [AdminController::class, 'user'])->name('users.show');
+    Route::patch('/users/{user}', [AdminController::class, 'updateUser'])->name('users.update');
+    Route::delete('/users/{user}', [AdminController::class, 'destroyUser'])->name('users.destroy');
+    Route::get('/games', [AdminController::class, 'games'])->name('games');
+    Route::delete('/games/{game}', [AdminController::class, 'destroyGame'])->name('games.destroy');
 });

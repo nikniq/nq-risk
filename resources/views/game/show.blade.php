@@ -51,13 +51,13 @@
     .dice { display: inline-block; min-width: 22px; padding: 2px 5px; margin: 1px; border-radius: 4px; text-align: center; font-weight: 800; }
     .dice.a { background: #c0533f; } .dice.d { background: #4f86c6; }
     .hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
-    .card { position: relative; display: block; cursor: pointer; border-radius: 9px; transition: transform .12s, box-shadow .12s; }
-    .card input { position: absolute; opacity: 0; pointer-events: none; }
+    .tcard { position: relative; display: block; cursor: pointer; border-radius: 9px; transition: transform .12s, box-shadow .12s; }
+    .tcard input { position: absolute; opacity: 0; pointer-events: none; }
     .card-art { display: block; width: 100%; height: auto; filter: drop-shadow(0 3px 4px #0008); }
     .card-art .eye { fill: #f3ead2; }
-    .card:hover { transform: translateY(-3px); }
-    .card:has(input:checked) { transform: translateY(-6px); box-shadow: 0 0 0 3px #f1d991; }
-    .card:has(input:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
+    .tcard:hover { transform: translateY(-3px); }
+    .tcard:has(input:checked) { transform: translateY(-6px); box-shadow: 0 0 0 3px #f1d991; }
+    .tcard:has(input:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
     .die { width: 30px; height: 30px; vertical-align: middle; margin: 1px; }
     kbd { padding: 1px 6px; border: 1px solid #ffffff30; border-bottom-width: 2px; border-radius: 4px; font: 700 11px/1.4 ui-monospace, monospace; color: #f0eee3; }
     .button[disabled], .button.busy { opacity: .55; cursor: not-allowed; }
@@ -327,7 +327,7 @@
                     @csrf <input type="hidden" name="action" value="trade">
                     <div class="hand">
                     @foreach ($hand as $i => $card)
-                        <label class="card"><input type="checkbox" name="cards[]" value="{{ $i }}">{!! App\Game\Cards::svg($card, $map, $card['territory'] && $state['owners'][$card['territory']] === $me ? '+2' : null) !!}</label>
+                        <label class="tcard"><input type="checkbox" name="cards[]" value="{{ $i }}">{!! App\Game\Cards::svg($card, $map, $card['territory'] && $state['owners'][$card['territory']] === $me ? '+2' : null) !!}</label>
                     @endforeach
                     </div>
                     <p class="small" style="margin:6px 0 0">Sets: three alike, one of each, or any with a ★. <b>+2</b> marks territories you hold — trading it adds 2 armies there.</p>

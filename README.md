@@ -29,7 +29,9 @@ Configure a working mail transport in `.env` to send registration verification e
 - Unverified email accounts cannot access the campaign lobby.
 - Google OAuth uses Laravel Socialite. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI`; register that exact callback URL with Google.
 - Nikniq OAuth uses the included generic OAuth 2.0 provider with PKCE. Configure its OAuth client and endpoints in `.env` as shown below. The user-info endpoint must return a JSON object with verified email, a stable subject ID, and a name (or configure the JSON paths).
-- Provider identities are linked by provider subject ID. A provider login is not silently linked to an existing password account by matching email.
+- Provider identities are linked by provider subject ID. A provider login is not silently linked to an existing password account by matching email; instead, signed-in users connect Google or Nikniq from their profile.
+- Sign-in buttons appear only for providers that are fully configured. Failed or expired callbacks return to the sign-in page with a message.
+- Accounts created through a provider have no password until the user sets one on their profile. The last sign-in method can't be disconnected.
 
 ```dotenv
 APP_NAME="NQ Risk"
@@ -42,6 +44,9 @@ GOOGLE_REDIRECT_URI="${APP_URL}/auth/google/callback"
 NIKNIQ_CLIENT_ID=
 NIKNIQ_CLIENT_SECRET=
 NIKNIQ_REDIRECT_URI="${APP_URL}/auth/nikniq/callback"
+# Either the OpenID issuer (endpoints are discovered and cached for a day)…
+NIKNIQ_ISSUER=
+# …or the three endpoints directly (these win over discovery).
 NIKNIQ_AUTHORIZATION_URL=
 NIKNIQ_TOKEN_URL=
 NIKNIQ_USER_URL=
@@ -53,6 +58,12 @@ NIKNIQ_EMAIL_VERIFIED_PATH=email_verified
 ```
 
 The Nikniq authorization endpoint must support OAuth 2.0 authorization-code flow and PKCE. The token endpoint accepts standard authorization-code form fields and returns JSON; the user endpoint accepts a bearer token. Only configure trusted HTTPS endpoints.
+
+## Profile and admin
+
+- `/profile`: service record (campaigns, wins, losses, win rate, favourite map), name and email (a new email must be verified again), password, connected sign-ins, and account deletion.
+- `/admin` (admins only): overview counts, searchable user list, per-user record and actions (verify email, grant/revoke admin, suspend, delete), and a filterable campaign list with delete. Suspended users are signed out on their next request. Admins can't suspend, demote or delete themselves.
+- Grant the first admin from the server: `php artisan user:admin you@example.com` (add `--revoke` to remove).
 
 ## The game
 

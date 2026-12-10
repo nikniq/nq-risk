@@ -45,6 +45,8 @@ return [
         'client_id' => env('NIKNIQ_CLIENT_ID'),
         'client_secret' => env('NIKNIQ_CLIENT_SECRET'),
         'redirect' => env('NIKNIQ_REDIRECT_URI', '/auth/nikniq/callback'),
+        // Set the issuer to discover the endpoints below, or set them directly.
+        'issuer' => env('NIKNIQ_ISSUER'),
         'authorization_url' => env('NIKNIQ_AUTHORIZATION_URL'),
         'token_url' => env('NIKNIQ_TOKEN_URL'),
         'user_url' => env('NIKNIQ_USER_URL'),

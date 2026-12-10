@@ -33,11 +33,7 @@
         <button class="button primary" type="submit">Create account</button>
     </form>
 
-    <div class="separator">or sign up with</div>
-    <div class="social">
-        <a class="button" href="{{ route('oauth.redirect', 'google') }}">Continue with Google</a>
-        <a class="button" href="{{ route('oauth.redirect', 'nikniq') }}">Continue with Nikniq</a>
-    </div>
+    @include('auth._social', ['lead' => 'or sign up with'])
     <p class="small" style="margin-top:22px">Already registered? <a href="{{ route('login') }}">Sign in</a></p>
 </section>
 @endsection
