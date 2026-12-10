@@ -113,7 +113,7 @@ class Game extends Model
         }
 
         $user = $this->players()->where('seat', $seat)->first()?->user;
-        if (! $user || ! $user->notify_turns || ! $user->hasVerifiedEmail() || $user->isSuspended()
+        if (! $user || $user->id === auth()->id() || ! $user->notify_turns || ! $user->hasVerifiedEmail() || $user->isSuspended()
             || ! Cache::add("turn-mail:{$this->id}:{$user->id}", true, now()->addMinutes(10))) {
             return;
         }

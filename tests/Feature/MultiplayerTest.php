@@ -62,7 +62,7 @@ class MultiplayerTest extends TestCase
     {
         Notification::fake();
         [$host, $friend, $game] = $this->startedGame();
-        Notification::assertSentTo($host, YourTurn::class); // the game starts on the host's turn
+        Notification::assertNotSentTo($host, YourTurn::class); // the host just pressed Start: they're already here
 
         $hostLand = array_search(0, $game->state['owners'], true);
         $this->actingAs($host)->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $hostLand, 'count' => $game->state['reserve']]);
