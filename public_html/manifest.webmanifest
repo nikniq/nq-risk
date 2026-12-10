@@ -1,0 +1,12 @@
+{
+    "name": "NQ Risk",
+    "short_name": "NQ Risk",
+    "description": "A strategy game of world conquest: solo against AI, with friends, or today's daily challenge.",
+    "start_url": "/game",
+    "display": "standalone",
+    "background_color": "#101410",
+    "theme_color": "#171d19",
+    "icons": [
+        { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+    ]
+}
