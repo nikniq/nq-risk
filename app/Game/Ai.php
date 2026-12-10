@@ -219,6 +219,15 @@ class Ai
         if (count(array_unique($owners)) === 1) {
             $value += 1.5 * $bonus; // breaks someone's bonus
         }
+        if ($mission = $e->mission($p)) {
+            // Chase the secret mission: its regions, or the rival it names.
+            if ($mission['type'] === 'regions' && in_array($region, $mission['regions'], true)) {
+                $value += 3 + $bonus;
+            }
+            if ($mission['type'] === 'destroy' && $defender === $mission['target']) {
+                $value += 3 + 6 / max(1, count($e->territoriesOf($defender)));
+            }
+        }
         if ($e->isCapital($t)) {
             // Capitals win the game outright when all are held.
             $held = count(array_intersect($e->capitals(), $e->territoriesOf($p)));
