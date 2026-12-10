@@ -105,7 +105,13 @@
                     <option value="1440">1 day (play by mail)</option>
                 </select>
             </div>
-            <input type="hidden" name="difficulty" value="normal">
+            <div class="field"><label for="mp-difficulty">AI difficulty</label>
+                <select id="mp-difficulty" name="difficulty" class="select">
+                    <option value="easy">Easy</option>
+                    <option value="normal" selected>Normal</option>
+                    <option value="hard">Hard — AIs gang up on the humans</option>
+                </select>
+            </div>
             @include('game._rules')
             <button class="button primary" type="submit">Create &amp; invite</button>
         </form>

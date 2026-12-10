@@ -88,6 +88,13 @@ class MultiplayerTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    public function test_host_picks_the_ai_difficulty(): void
+    {
+        $game = $this->createGame(User::factory()->create(), ['ai' => 1, 'difficulty' => 'hard']);
+        $this->assertSame('hard', $game->settings['difficulty']);
+        $this->get('/game')->assertSee('mp-difficulty', false);
+    }
+
     public function test_seated_players_can_chat_and_outsiders_cannot(): void
     {
         [$host, $friend, $game] = $this->startedGame();
