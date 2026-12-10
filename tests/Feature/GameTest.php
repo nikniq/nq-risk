@@ -199,6 +199,24 @@ class GameTest extends TestCase
         $this->post('/games', ['opponents' => 1, 'rules' => ['nukes']])->assertSessionHasErrors('rules.0');
     }
 
+    public function test_finished_solo_game_offers_a_rematch_with_the_same_setup(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/games', ['opponents' => 2, 'map' => 'frontier', 'difficulty' => 'hard', 'rules' => ['fog']]);
+        $game = Game::firstOrFail();
+        $state = $game->state;
+        $state['winner'] = 1;
+        $state['phase'] = 'over';
+        $game->update(['state' => $state, 'status' => 'lost']);
+
+        $page = $this->get("/games/{$game->id}")->assertOk()->assertSee('Rematch');
+        $this->assertStringContainsString('name="map" value="frontier"', $page->getContent());
+
+        $this->post('/games', ['opponents' => 2, 'map' => 'frontier', 'difficulty' => 'hard', 'rules' => ['fog']])->assertRedirect();
+        $rematch = Game::latest('id')->first();
+        $this->assertSame(['frontier', 'hard', ['fog'], 3], [$rematch->state['map'], $rematch->state['difficulty'], $rematch->state['rules'], count($rematch->state['players'])]);
+    }
+
     public function test_players_can_choose_a_map(): void
     {
         $user = User::factory()->create();

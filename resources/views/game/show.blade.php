@@ -99,9 +99,10 @@
 <div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif</div>
 
 @if ($state['winner'] !== null)
-    <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }}" style="margin: 12px 0">
-        {{ $state['winner'] === $me ? 'Victory! The world is yours.' : $engine->name($state['winner']).' has conquered the world. Defeat.' }}
-        <a href="{{ route('game') }}">Back to lobby</a>
+    <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }} turnbar" style="margin: 12px 0">
+        <span>{{ $state['winner'] === $me ? 'Victory! The world is yours.' : $engine->name($state['winner']).' has conquered the world. Defeat.' }}
+        <a href="{{ route('game') }}">Back to lobby</a></span>
+        @include('game._rematch')
     </div>
     <section class="panel" style="margin-bottom: 18px">
         <h3>Campaign report</h3>
@@ -117,7 +118,7 @@
     $eliminated = ! $state['players'][$me]['alive'] && $state['winner'] === null;
 @endphp
 @if ($eliminated)
-    <div class="errors" style="margin: 12px 0">You were eliminated{{ isset($state['stats'][$me]['out_round']) ? ' in round '.$state['stats'][$me]['out_round'] : '' }}. {{ $multi ? 'You can keep watching the campaign.' : '' }} <a href="{{ route('game') }}">Back to lobby</a></div>
+    <div class="errors turnbar" style="margin: 12px 0"><span>You were eliminated{{ isset($state['stats'][$me]['out_round']) ? ' in round '.$state['stats'][$me]['out_round'] : '' }}. {{ $multi ? 'You can keep watching the campaign.' : '' }} <a href="{{ route('game') }}">Back to lobby</a></span>@include('game._rematch')</div>
     <section class="panel" style="margin-bottom: 18px"><h3>Campaign report</h3>@include('game._report')</section>
 @elseif (! $myTurn && $state['winner'] === null && $game->status === 'active')
     <div class="status turnbar" style="margin: 12px 0" id="waiting">
