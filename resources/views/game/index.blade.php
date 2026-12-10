@@ -5,7 +5,7 @@
 @section('content')
 <div class="eyebrow">Command center</div>
 <h1>Welcome, {{ auth()->user()?->name ?? 'Commander' }}.</h1>
-<p>Pick a map and conquer every territory. Hold a whole region at the start of your turn for bonus armies.</p>
+<p>Pick a map and conquer every territory. Hold a whole region at the start of your turn for bonus armies. New here? <a href="{{ route('how-to-play') }}">Read how to play</a>.</p>
 
 @guest
     <div class="status" style="margin-bottom: 14px">You're playing as a guest. Your campaigns live in this browser session — <a href="{{ route('register') }}">create an account</a> or <a href="{{ route('login') }}">sign in</a> to keep them.</div>

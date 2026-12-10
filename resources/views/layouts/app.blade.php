@@ -34,6 +34,7 @@
         input { width: 100%; padding: 12px 13px; border: 1px solid #ffffff25; border-radius: 7px; color: #f0eee3; background: #0e130f; font: inherit; }
         input:focus { outline: 2px solid #d3b86e; border-color: transparent; }
         .card .button { width: 100%; }
+        kbd { padding: 1px 6px; border: 1px solid #ffffff30; border-bottom-width: 2px; border-radius: 4px; font: 700 11px/1.4 ui-monospace, monospace; color: #f0eee3; }
         .separator { display: flex; align-items: center; gap: 12px; margin: 22px 0; color: #92978d; font-size: 12px; text-transform: uppercase; letter-spacing: .13em; }
         .separator::before, .separator::after { content: ''; flex: 1; height: 1px; background: #ffffff20; }
         .social { display: grid; gap: 10px; }
@@ -77,11 +78,13 @@
             <nav class="nav">
                 @auth
                     <a href="{{ route('game') }}">Play</a>
+                    <a href="{{ route('how-to-play') }}">Rules</a>
                     @if (auth()->user()->is_admin)<a href="{{ route('admin.dashboard') }}">Admin</a>@endif
                     <a href="{{ route('profile') }}">{{ auth()->user()->name }}</a>
                     <form method="POST" action="{{ route('logout') }}">@csrf<button class="button" type="submit">Sign out</button></form>
                 @else
                     <a href="{{ route('game') }}">Play</a>
+                    <a href="{{ route('how-to-play') }}">Rules</a>
                     <a href="{{ route('login') }}">Sign in</a>
                     <a class="button primary" href="{{ route('register') }}">Create account</a>
                 @endauth

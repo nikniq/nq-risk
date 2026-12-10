@@ -235,6 +235,12 @@ class GameTest extends TestCase
         $this->actingAs($user)->get("/games/{$game->id}")->assertOk()->assertSee('Replay')->assertSee('replay-round', false);
     }
 
+    public function test_how_to_play_page_is_public_and_linked(): void
+    {
+        $this->get('/how-to-play')->assertOk()->assertSee('Reinforce')->assertSee('Secret missions');
+        $this->get('/game')->assertSee(route('how-to-play'));
+    }
+
     public function test_players_can_choose_a_map(): void
     {
         $user = User::factory()->create();

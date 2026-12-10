@@ -16,6 +16,8 @@ Route::get('/', function () {
         : view('welcome');
 })->name('home');
 
+Route::view('/how-to-play', 'how-to-play')->name('how-to-play');
+
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1')->name('login.store');
