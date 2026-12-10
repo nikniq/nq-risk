@@ -31,6 +31,18 @@ class ProfileAdminTest extends TestCase
         $this->assertSame('New Name', $user->fresh()->name);
     }
 
+    public function test_leaderboard_ranks_commanders_by_victories(): void
+    {
+        [$ace, $rookie] = User::factory()->count(2)->create();
+        $won = ['map' => 'world', 'winner' => 0, 'players' => [['alive' => true], ['alive' => false]]];
+        $lost = ['map' => 'world', 'winner' => 1, 'players' => [['alive' => false], ['alive' => true]]];
+        foreach ([[$ace, $won], [$ace, $won], [$ace, $lost], [$rookie, $won]] as [$user, $state]) {
+            Game::create(['user_id' => $user->id, 'status' => 'won', 'mode' => 'solo', 'state' => $state]);
+        }
+
+        $this->get(route('leaderboard'))->assertOk()->assertSeeInOrder([$ace->name, '2', '1', '67%', $rookie->name, '100%']);
+    }
+
     public function test_changing_email_requires_verifying_it_again(): void
     {
         Notification::fake();

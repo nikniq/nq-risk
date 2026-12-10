@@ -79,12 +79,14 @@
                 @auth
                     <a href="{{ route('game') }}">Play</a>
                     <a href="{{ route('how-to-play') }}">Rules</a>
+                    <a href="{{ route('leaderboard') }}">Leaders</a>
                     @if (auth()->user()->is_admin)<a href="{{ route('admin.dashboard') }}">Admin</a>@endif
                     <a href="{{ route('profile') }}">{{ auth()->user()->name }}</a>
                     <form method="POST" action="{{ route('logout') }}">@csrf<button class="button" type="submit">Sign out</button></form>
                 @else
                     <a href="{{ route('game') }}">Play</a>
                     <a href="{{ route('how-to-play') }}">Rules</a>
+                    <a href="{{ route('leaderboard') }}">Leaders</a>
                     <a href="{{ route('login') }}">Sign in</a>
                     <a class="button primary" href="{{ route('register') }}">Create account</a>
                 @endauth

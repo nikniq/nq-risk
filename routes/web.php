@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\GameController;
+use App\Http\Controllers\LeaderboardController;
 use App\Http\Controllers\MultiplayerController;
 use App\Http\Controllers\OAuthController;
 use App\Http\Controllers\ProfileController;
@@ -17,6 +18,7 @@ Route::get('/', function () {
 })->name('home');
 
 Route::view('/how-to-play', 'how-to-play')->name('how-to-play');
+Route::get('/leaderboard', LeaderboardController::class)->name('leaderboard');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
