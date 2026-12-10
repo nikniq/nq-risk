@@ -10,7 +10,7 @@
 <p class="small">{{ $subject->email }} · {{ $subject->email_verified_at ? 'verified' : 'unverified' }} · joined {{ $subject->created_at->format('j M Y') }}
     · signs in with {{ collect([$subject->hasPassword() ? 'password' : null, ...array_map('ucfirst', $providers)])->filter()->join(', ') ?: 'nothing' }}</p>
 
-<section class="stats">
+<section class="statgrid">
     <div class="stat"><b>{{ $record['played'] }}</b><span>campaigns</span></div>
     <div class="stat"><b>{{ $record['won'] }}</b><span>victories</span></div>
     <div class="stat"><b>{{ $record['lost'] }}</b><span>defeats</span></div>

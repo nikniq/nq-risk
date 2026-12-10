@@ -11,7 +11,7 @@
 @if (session('status'))<div class="status" style="margin-bottom:14px">{{ session('status') }}</div>@endif
 @if ($errors->any())<div class="errors" style="margin-bottom:14px"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
-<section class="stats" aria-label="Service record">
+<section class="statgrid" aria-label="Service record">
     <div class="stat"><b>{{ $record['played'] }}</b><span>campaigns</span></div>
     <div class="stat"><b>{{ $record['won'] }}</b><span>victories</span></div>
     <div class="stat"><b>{{ $record['lost'] }}</b><span>defeats</span></div>

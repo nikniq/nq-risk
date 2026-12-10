@@ -49,7 +49,7 @@
         .sheet { padding: 22px; border: 1px solid #ffffff1c; border-radius: 12px; background: #171d19e8; margin-bottom: 16px; }
         .sheet h2 { font-size: 19px; }
         .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; align-items: start; }
-        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 18px 0; }
+        .statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin: 18px 0; }
         .stat { padding: 16px; border: 1px solid #ffffff1c; border-radius: 10px; background: #ffffff06; }
         .stat b { display: block; font-size: 30px; color: #f1d991; line-height: 1.1; }
         .stat span { color: #a7aa9e; font-size: 13px; }

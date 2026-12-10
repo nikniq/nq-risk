@@ -217,6 +217,23 @@ class GameTest extends TestCase
         $this->assertSame(['frontier', 'hard', ['fog'], 3], [$rematch->state['map'], $rematch->state['difficulty'], $rematch->state['rules'], count($rematch->state['players'])]);
     }
 
+    public function test_finished_games_have_a_round_by_round_replay(): void
+    {
+        $engine = \App\Game\Engine::newGame('Bot', 2, map: 'frontier');
+        $engine->state['players'][0]['ai'] = true;
+        for ($i = 0; $i < 80 && ! $engine->isOver(); $i++) {
+            $engine->runAi(simulate: true);
+        }
+        $last = end($engine->state['history']);
+        $this->assertSame(18, strlen($last['owners']));
+        $this->assertSame((string) $engine->state['winner'], count_chars($last['owners'], 3), 'the winner owns everything at the end');
+
+        $user = User::factory()->create();
+        $game = new Game(['user_id' => $user->id]);
+        $game->syncFrom($engine);
+        $this->actingAs($user)->get("/games/{$game->id}")->assertOk()->assertSee('Replay')->assertSee('replay-round', false);
+    }
+
     public function test_players_can_choose_a_map(): void
     {
         $user = User::factory()->create();

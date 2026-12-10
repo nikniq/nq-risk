@@ -803,7 +803,9 @@ class Engine
             $counts[$owner]++;
         }
         $history = $this->state['history'] ?? [];
-        $entry = ['round' => $this->state['round'], 'territories' => $counts];
+        // Ownership as one digit per territory in map order, for replays.
+        $owners = implode('', array_map(fn ($id) => $this->state['owners'][$id], $this->map->ids()));
+        $entry = ['round' => $this->state['round'], 'territories' => $counts, 'owners' => $owners];
         // One point per round; the final snapshot replaces a same-round one.
         if ($history !== [] && end($history)['round'] === $entry['round']) {
             array_pop($history);

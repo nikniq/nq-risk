@@ -6,7 +6,7 @@
 @include('admin._nav')
 
 <h2>Commanders</h2>
-<section class="stats">
+<section class="statgrid">
     <div class="stat"><b>{{ $users['total'] }}</b><span>accounts</span></div>
     <div class="stat"><b>{{ $users['verified'] }}</b><span>verified</span></div>
     <div class="stat"><b>{{ $users['week'] }}</b><span>joined this week</span></div>
@@ -15,7 +15,7 @@
 </section>
 
 <h2>Campaigns</h2>
-<section class="stats">
+<section class="statgrid">
     <div class="stat"><b>{{ $games['total'] }}</b><span>all time</span></div>
     <div class="stat"><b>{{ $games['active'] }}</b><span>in progress</span></div>
     <div class="stat"><b>{{ $games['waiting'] }}</b><span>in lobbies</span></div>

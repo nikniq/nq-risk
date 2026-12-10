@@ -26,6 +26,17 @@
     .quick .button { min-height: 32px; font-size: 13px; margin-top: 6px; }
     .odds { margin: 8px 0 2px; font-size: 14px; color: #d6d7ce; min-height: 20px; }
     .odds b { color: #f1d991; }
+    .replay-map { width: 100%; height: auto; border-radius: 10px; background: #0b1826; }
+    .replay-map .land { fill: #2a3b2e; stroke: #4c6650; stroke-width: 2; }
+    .replay-map .land.island { stroke: #2a3b2e; stroke-width: 150; }
+    .replay-map line { stroke: #f0eee333; stroke-width: 2; }
+    .replay-map circle { stroke: #0b1826; stroke-width: 4; transition: fill .35s; }
+    .replay-controls { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+    .replay-controls input[type=range] { flex: 1 1 auto; width: auto; min-width: 0; padding: 0; border: 0; background: none; accent-color: #d3b86e; }
+    .panel .replay-controls .button { flex: 0 0 48px; width: 48px; margin: 0; padding: 0; }
+    .replay-controls .small { flex: 0 1 280px; }
+    .replay-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+    .replay-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
     .mission { border-color: #c4b5fd55; }
     .bar { height: 8px; border-radius: 99px; background: #ffffff14; overflow: hidden; }
     .bar span { display: block; height: 100%; background: #c4b5fd; border-radius: 99px; }
@@ -114,6 +125,7 @@
         <h3>Campaign report</h3>
         @include('game._report')
     </section>
+    @include('game._replay')
 @endif
 @guest
     <p class="small" style="margin: 6px 0">Guest campaign · <a href="{{ route('register') }}">create an account</a> or <a href="{{ route('login') }}">sign in</a> to keep it.</p>
