@@ -31,10 +31,12 @@ class GameController extends Controller
             'opponents' => ['required', 'integer', 'between:1,4'],
             'difficulty' => ['nullable', Rule::in(Engine::DIFFICULTIES)],
             'map' => ['nullable', Rule::in(Map::available())],
+            'rules' => ['nullable', 'array'],
+            'rules.*' => [Rule::in(Engine::RULES)],
         ]);
 
         $user = $request->user();
-        $engine = Engine::newGame($user?->name ?? 'You', (int) $data['opponents'], difficulty: $data['difficulty'] ?? 'normal', map: $data['map'] ?? Map::DEFAULT);
+        $engine = Engine::newGame($user?->name ?? 'You', (int) $data['opponents'], difficulty: $data['difficulty'] ?? 'normal', map: $data['map'] ?? Map::DEFAULT, rules: $data['rules'] ?? []);
         $engine->runAi();
 
         $game = new Game($user
@@ -161,8 +163,12 @@ class GameController extends Controller
             'owners' => $engine->state['owners'],
             'adjacency' => $engine->map->adjacency(),
             'connected' => $connected,
-            'armies' => $engine->state['armies'],
+            // Under fog of war, counts the player can't see never reach the browser.
+            'armies' => ($visible = $engine->visibleTo($me)) === null
+                ? $engine->state['armies']
+                : array_map(fn ($n) => null, array_diff_key($engine->state['armies'], $visible)) + array_intersect_key($engine->state['armies'], $visible),
             'reserve' => $engine->state['reserve'],
+            'capitals' => array_values($engine->capitals()),
             'names' => array_map(fn ($t) => $t['name'], $engine->map->territories),
             'lastBattle' => $engine->state['last_roll'] ? [$engine->state['last_roll']['from'], $engine->state['last_roll']['to']] : null,
             'selection' => session('selection'),

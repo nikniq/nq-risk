@@ -26,6 +26,9 @@
     .quick .button { min-height: 32px; font-size: 13px; margin-top: 6px; }
     .odds { margin: 8px 0 2px; font-size: 14px; color: #d6d7ce; min-height: 20px; }
     .odds b { color: #f1d991; }
+    .map .capital { stroke: #0b1826; stroke-width: 2.5; paint-order: stroke; pointer-events: none; }
+    .map .node.fogged .piece { fill-opacity: .45; }
+    .map .node.fogged .count { fill: #e8e6da; }
     .map .badge { font-size: 20px; font-weight: 800; fill: #f1d991; paint-order: stroke; stroke: #0b1826; stroke-width: 5px; pointer-events: none; }
     .map .node.battle .ring { stroke: #ff6b57 !important; stroke-width: 6; animation: pulse 1.2s ease-in-out 3; }
     @keyframes pulse { 50% { stroke-opacity: .2; } }
@@ -81,9 +84,12 @@
     $mine = $engine->territoriesOf($me);
     $name = fn ($id) => $map->territories[$id]['name'];
     $hand = $state['players'][$me]['cards'];
+    $visible = $engine->visibleTo($me);
+    $seen = fn ($id) => $visible === null || isset($visible[$id]) ? $state['armies'][$id] : null;
+    $capitals = $engine->capitals();
 @endphp
 
-<div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}</div>
+<div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif</div>
 
 @if ($state['winner'] !== null)
     <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }}" style="margin: 12px 0">
@@ -152,11 +158,15 @@
             @endforeach
             @foreach ($map->territories as $id => $t)
                 @php $owner = $state['owners'][$id]; @endphp
-                <g class="node" data-id="{{ $id }}" data-owner="{{ $owner }}" data-x="{{ $t['x'] }}" data-y="{{ $t['y'] }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $state['armies'][$id] }} armies">
-                    <title>{{ $t['name'] }} · {{ $map->regions[$t['region']]['name'] }} · {{ $engine->name($owner) }} · {{ $state['armies'][$id] }} armies</title>
+                @php $count = $seen($id); $capitalOf = array_search($id, $capitals, true); @endphp
+                <g class="node {{ $count === null ? 'fogged' : '' }}" data-id="{{ $id }}" data-owner="{{ $owner }}" data-x="{{ $t['x'] }}" data-y="{{ $t['y'] }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $count ?? 'unknown' }} armies{{ $capitalOf !== false ? ', capital of '.$engine->name($capitalOf) : '' }}">
+                    <title>{{ $t['name'] }} · {{ $map->regions[$t['region']]['name'] }} · {{ $engine->name($owner) }} · {{ $count ?? '?' }} armies{{ $capitalOf !== false ? ' · ★ capital of '.$engine->name($capitalOf) : '' }}</title>
                     <circle class="ring" cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="35" fill="none" stroke="{{ $map->regions[$t['region']]['color'] }}" stroke-width="4" />
                     {!! App\Game\Pieces::svg($owner, $t['x'], $t['y'], 26) !!}
-                    <text class="count" x="{{ $t['x'] }}" y="{{ $t['y'] }}" fill="{{ App\Game\Pieces::ink($owner) }}">{{ $state['armies'][$id] }}</text>
+                    <text class="count" x="{{ $t['x'] }}" y="{{ $t['y'] }}" fill="{{ App\Game\Pieces::ink($owner) }}">{{ $count ?? '?' }}</text>
+                    @if ($capitalOf !== false)
+                        <path class="capital" transform="translate({{ $t['x'] + 26 }} {{ $t['y'] - 42 }}) scale(1.6)" fill="{{ App\Game\Pieces::color($capitalOf) }}" d="M0 -13 L3.8 -4.2 L13 -4 L5.9 2 L8.2 11 L0 6 L-8.2 11 L-5.9 2 L-13 -4 L-3.8 -4.2 Z" />
+                    @endif
                     <text class="label" x="{{ $t['x'] }}" y="{{ $t['y'] + 52 }}">{{ $t['name'] }}</text>
                 </g>
             @endforeach
@@ -231,7 +241,7 @@
                         </div>
                         <div class="field"><label>Target</label>
                             <select name="to" class="select" data-pick="to">
-                                @foreach ($map->ids() as $id) @if ($state['owners'][$id] !== $me)<option value="{{ $id }}">{{ $name($id) }} ({{ $state['armies'][$id] }})</option>@endif @endforeach
+                                @foreach ($map->ids() as $id) @if ($state['owners'][$id] !== $me)<option value="{{ $id }}">{{ $name($id) }} ({{ $seen($id) ?? '?' }})</option>@endif @endforeach
                             </select>
                         </div>
                         <select name="dice" class="select"><option value="3">Roll 3 dice</option><option value="2">Roll 2 dice</option><option value="1">Roll 1 die</option></select>
@@ -289,6 +299,21 @@
                 @foreach ($r['attack'] as $d){!! App\Game\Cards::die($d, '#c0533f') !!}@endforeach <span class="small">vs</span>
                 @foreach ($r['defend'] as $d){!! App\Game\Cards::die($d, '#4f86c6') !!}@endforeach
                 <div class="small">Attacker lost {{ $r['lost_attacker'] }}, defender lost {{ $r['lost_defender'] }}.</div>
+            </div>
+        @endif
+
+        @if ($engine->hasRule('capitals') || $engine->hasRule('fog'))
+            <div class="panel">
+                <h3>Campaign rules</h3>
+                @if ($engine->hasRule('capitals'))
+                    <p class="small" style="margin:0 0 8px">★ <b>Capitals:</b> hold every capital at once to win. Capitals are fortified (+1 on the defender's best die). Losing yours doesn't knock you out.</p>
+                    @foreach ($capitals as $seat => $cap)
+                        <div class="region-row"><span>{!! App\Game\Pieces::icon($seat, 12) !!} {{ $name($cap) }}</span><span class="small">{{ $state['owners'][$cap] === $seat ? 'held' : 'taken by '.$engine->name($state['owners'][$cap]) }}</span></div>
+                    @endforeach
+                @endif
+                @if ($engine->hasRule('fog'))
+                    <p class="small" style="margin:8px 0 0"><b>Fog of war:</b> you only see army counts on your territories and their neighbours.</p>
+                @endif
             </div>
         @endif
 
@@ -482,7 +507,9 @@
             const from = fromSelect?.value, to = toSelect?.value;
             if (!from || !to) { el.textContent = ''; return; }
             const a = armies[from] - 1, d = armies[to];
-            el.innerHTML = a > 200 ? '' : `${a} vs ${d} — blitz wins <b>${Math.round(win(a, d) * 100)}%</b>`;
+            if (d == null) { el.textContent = 'Army count hidden by fog.'; return; }
+            const capital = (window.board.capitals || []).includes(to);
+            el.innerHTML = a > 200 ? '' : `${a} vs ${d} — blitz wins ${capital ? 'under' : ''} <b>${Math.round(win(a, d) * 100)}%</b>${capital ? ' (less: fortified capital)' : ''}`;
         };
 
         // ---- Quick amount buttons for occupy/fortify.

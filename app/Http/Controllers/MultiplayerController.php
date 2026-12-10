@@ -25,6 +25,8 @@ class MultiplayerController extends Controller
             'ai' => ['required', 'integer', 'between:0,3'],
             'turn_minutes' => ['nullable', 'integer', Rule::in([0, 2, 5, 10, 30, 1440])],
             'name' => [$request->user() ? 'nullable' : 'required', 'string', 'max:40'],
+            'rules' => ['nullable', 'array'],
+            'rules.*' => [Rule::in(Engine::RULES)],
         ]);
         if ($data['seats'] + $data['ai'] > 5) {
             return back()->withErrors(['ai' => 'A campaign holds at most 5 players in total.'])->withInput();
@@ -44,6 +46,7 @@ class MultiplayerController extends Controller
                     'seats' => (int) $data['seats'],
                     'ai' => (int) $data['ai'],
                     'turn_minutes' => (int) ($data['turn_minutes'] ?? 0),
+                    'rules' => array_values(array_unique($data['rules'] ?? [])),
                 ],
             ]);
             $game->players()->create([
@@ -73,6 +76,8 @@ class MultiplayerController extends Controller
     {
         $data = $request->validate([
             'name' => [$request->user() ? 'nullable' : 'required', 'string', 'max:40'],
+            'rules' => ['nullable', 'array'],
+            'rules.*' => [Rule::in(Engine::RULES)],
         ]);
         $access = new GameAccess($request);
 
@@ -126,7 +131,7 @@ class MultiplayerController extends Controller
                 $players->values()->each(fn (GamePlayer $p, int $i) => $p->update(['seat' => $i]));
 
                 $s = $game->settings;
-                $engine = Engine::newGame($players->pluck('name')->all(), $s['ai'], difficulty: $s['difficulty'], map: $s['map']);
+                $engine = Engine::newGame($players->pluck('name')->all(), $s['ai'], difficulty: $s['difficulty'], map: $s['map'], rules: $s['rules'] ?? []);
                 $engine->runAi();
                 $game->syncFrom($engine);
             });

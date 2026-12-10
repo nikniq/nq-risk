@@ -39,7 +39,9 @@ class Engine
      * @param  string|list<string>  $humans  one name (solo) or the human seats in order
      * @param  int  $opponents  number of AI players
      */
-    public static function newGame(string|array $humans, int $opponents, ?Closure $rng = null, string $difficulty = 'normal', string $map = Map::DEFAULT): self
+    public const RULES = ['capitals', 'fog'];
+
+    public static function newGame(string|array $humans, int $opponents, ?Closure $rng = null, string $difficulty = 'normal', string $map = Map::DEFAULT, array $rules = []): self
     {
         $humans = array_values((array) $humans);
         $count = count($humans) + $opponents;
@@ -112,7 +114,18 @@ class Engine
             'stats' => array_fill(0, count($players), ['battles' => 0, 'conquered' => 0, 'destroyed' => 0, 'lost' => 0]),
             'history' => [],
             'difficulty' => $difficulty,
+            'rules' => array_values(array_intersect(self::RULES, $rules)),
+            'capitals' => [],
         ];
+
+        if ($engine->hasRule('capitals')) {
+            // Each player's strongest starting territory becomes their capital.
+            foreach (array_keys($players) as $p) {
+                $owned = $engine->territoriesOf($p);
+                usort($owned, fn ($x, $y) => $armies[$y] <=> $armies[$x]);
+                $engine->state['capitals'][$p] = $owned[0];
+            }
+        }
 
         $engine->snapshot();
         $engine->log('The campaign begins.');
@@ -122,6 +135,45 @@ class Engine
     }
 
     // ---------------------------------------------------------------- queries
+
+    public function hasRule(string $rule): bool
+    {
+        return in_array($rule, $this->state['rules'] ?? [], true);
+    }
+
+    /** @return array<int, string> seat => capital territory (empty unless the capitals rule is on) */
+    public function capitals(): array
+    {
+        return $this->state['capitals'] ?? [];
+    }
+
+    public function isCapital(string $territory): bool
+    {
+        return in_array($territory, $this->capitals(), true);
+    }
+
+    /**
+     * Territories whose army counts this seat may see: everything without fog
+     * (or once the game is over); otherwise its own land and its neighbours.
+     *
+     * @return array<string, true>|null null when everything is visible
+     */
+    public function visibleTo(?int $seat): ?array
+    {
+        if (! $this->hasRule('fog') || $this->isOver() || $seat === null || ! $this->state['players'][$seat]['alive']) {
+            return null;
+        }
+
+        $visible = [];
+        foreach ($this->territoriesOf($seat) as $t) {
+            $visible[$t] = true;
+            foreach ($this->map->neighbors($t) as $n) {
+                $visible[$n] = true;
+            }
+        }
+
+        return $visible;
+    }
 
     public function current(): int
     {
@@ -519,6 +571,9 @@ class Engine
 
         $a = $this->rollDice($attackDice);
         $d = $this->rollDice($defendDice);
+        if ($this->isCapital($to)) {
+            $d[0] = min(6, $d[0] + 1); // capitals are fortified
+        }
         $lostA = $lostD = 0;
         for ($i = 0; $i < min(count($a), count($d)); $i++) {
             $a[$i] > $d[$i] ? $lostD++ : $lostA++;
@@ -541,6 +596,12 @@ class Engine
         $this->state['conquered'] = true;
         $this->stat($p, 'conquered');
         $this->log("{$this->name($p)} conquered ".$this->map->name($to)." from {$this->name($defender)}.");
+        if ($this->isCapital($to)) {
+            $this->log("{$this->name($p)} seized the capital ".$this->map->name($to).'!');
+            if (array_diff($this->capitals(), $this->territoriesOf($p)) === []) {
+                $this->declareWinner($p, "{$this->name($p)} holds every capital and rules the world!");
+            }
+        }
 
         if ($this->territoriesOf($defender) === []) {
             $this->eliminate($defender, $p);
@@ -578,12 +639,17 @@ class Engine
         $this->state['players'][$loser]['cards'] = [];
 
         $alive = array_keys(array_filter($this->state['players'], fn ($pl) => $pl['alive']));
-        if (count($alive) === 1) {
-            $this->state['winner'] = $victor;
-            $this->state['phase'] = 'over';
-            $this->snapshot();
-            $this->log("{$this->name($victor)} rules the world!");
+        if (count($alive) === 1 && ! $this->isOver()) {
+            $this->declareWinner($victor, "{$this->name($victor)} rules the world!");
         }
+    }
+
+    private function declareWinner(int $victor, string $message): void
+    {
+        $this->state['winner'] = $victor;
+        $this->state['phase'] = 'over';
+        $this->snapshot();
+        $this->log($message);
     }
 
     private function forcedTradeMidTurn(int $p): void

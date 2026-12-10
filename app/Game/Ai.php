@@ -219,6 +219,11 @@ class Ai
         if (count(array_unique($owners)) === 1) {
             $value += 1.5 * $bonus; // breaks someone's bonus
         }
+        if ($e->isCapital($t)) {
+            // Capitals win the game outright when all are held.
+            $held = count(array_intersect($e->capitals(), $e->territoriesOf($p)));
+            $value += 4 + 4 * $held;
+        }
         if ($leader = $this->profile['leader'] ?? 0) {
             // Gang up on whoever is ahead: weight by the defender's share of the board.
             $share = count($e->territoriesOf($defender)) / count($e->state['owners']);

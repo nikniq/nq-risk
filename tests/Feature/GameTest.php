@@ -175,6 +175,30 @@ class GameTest extends TestCase
         $this->post('/games', ['opponents' => 1, 'difficulty' => 'nightmare'])->assertSessionHasErrors('difficulty');
     }
 
+    public function test_capitals_and_fog_can_be_chosen_and_fog_hides_far_armies(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->get('/game')->assertSee('Capitals')->assertSee('Fog of war');
+
+        $this->post('/games', ['opponents' => 2, 'rules' => ['capitals', 'fog']])->assertRedirect();
+        $game = Game::firstOrFail();
+        $this->assertSame(['capitals', 'fog'], $game->state['rules']);
+
+        $engine = $game->engine();
+        $visible = $engine->visibleTo(0);
+        $hidden = array_values(array_diff($engine->map->ids(), array_keys($visible)));
+        $this->assertNotEmpty($hidden);
+
+        $page = $this->get("/games/{$game->id}")->assertOk()->assertSee('Campaign rules')->assertSee('class="capital"', false);
+        preg_match('/window\.board = (\{.*?\});/', $page->getContent(), $m);
+        $board = json_decode($m[1], true);
+        $this->assertNull($board['armies'][$hidden[0]], 'hidden counts never reach the browser');
+        $this->assertSame($engine->state['armies'][array_key_first($visible)], $board['armies'][array_key_first($visible)]);
+        $this->assertCount(3, $board['capitals']);
+
+        $this->post('/games', ['opponents' => 1, 'rules' => ['nukes']])->assertSessionHasErrors('rules.0');
+    }
+
     public function test_players_can_choose_a_map(): void
     {
         $user = User::factory()->create();

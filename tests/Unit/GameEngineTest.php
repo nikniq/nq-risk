@@ -382,6 +382,79 @@ class GameEngineTest extends TestCase
     }
 
     /** Player 0 holds everything except Western Canada and Pampas, which player 1 holds. */
+    public function test_capitals_rule_gives_each_player_their_strongest_territory(): void
+    {
+        $engine = Engine::newGame('Tester', 2, rules: ['capitals']);
+
+        $this->assertTrue($engine->hasRule('capitals'));
+        $this->assertCount(3, $engine->capitals());
+        foreach ($engine->capitals() as $seat => $capital) {
+            $this->assertSame($seat, $engine->state['owners'][$capital]);
+            $strongest = max(array_map(fn ($t) => $engine->state['armies'][$t], $engine->territoriesOf($seat)));
+            $this->assertSame($strongest, $engine->state['armies'][$capital]);
+        }
+        $this->assertSame([], Engine::newGame('Tester', 2)->capitals(), 'off by default');
+        $this->assertSame(['fog'], Engine::newGame('Tester', 1, rules: ['fog', 'bogus'])->state['rules'], 'unknown rules are dropped');
+    }
+
+    public function test_capitals_are_fortified(): void
+    {
+        $engine = $this->duel(attackers: 3, defenders: 2);
+        $engine->state['rules'] = ['capitals'];
+        $engine->state['capitals'] = [0 => 'alaska', 1 => 'western_canada'];
+        $engine->state['phase'] = 'attack';
+        // Attack 5,1 vs defence 4,1: normally the attacker wins the top pair, but the capital's 4 becomes 5.
+        $engine = new Engine($engine->state, $this->scripted([5, 1, 4, 1]));
+        $engine->attack('alaska', 'western_canada', 2);
+
+        $this->assertSame([5, 1], $engine->state['last_roll']['defend']);
+        $this->assertSame(2, $engine->state['last_roll']['lost_attacker']);
+    }
+
+    public function test_holding_every_capital_wins_even_with_enemies_alive(): void
+    {
+        $engine = $this->duel(attackers: 10, defenders: 1);
+        $engine->state['rules'] = ['capitals'];
+        $engine->state['capitals'] = [0 => 'alaska', 1 => 'western_canada'];
+        $engine->state['phase'] = 'attack';
+        $engine = new Engine($engine->state, $this->scripted([6, 6, 6, 1]));
+        $engine->attack('alaska', 'western_canada', 3);
+
+        $this->assertSame(0, $engine->state['winner']);
+        $this->assertTrue($engine->state['players'][1]['alive'], 'player 1 still holds Pampas');
+        $this->assertStringContainsString('every capital', $engine->state['log'][0]['text']);
+    }
+
+    public function test_capital_and_fog_games_play_to_completion(): void
+    {
+        foreach ([['capitals'], ['fog'], ['capitals', 'fog']] as $rules) {
+            foreach (['easy', 'hard'] as $level) {
+                $engine = Engine::newGame('Bot', 3, difficulty: $level, rules: $rules);
+                $engine->state['players'][0]['ai'] = true;
+                for ($i = 0; $i < 80 && ! $engine->isOver(); $i++) {
+                    $engine->runAi(simulate: true);
+                }
+                $this->assertTrue($engine->isOver(), implode('+', $rules)." on $level did not finish");
+            }
+        }
+    }
+
+    public function test_fog_shows_only_own_territories_and_neighbours(): void
+    {
+        $engine = $this->duel(attackers: 3, defenders: 2);
+        $this->assertNull($engine->visibleTo(0), 'no fog, everything visible');
+
+        $engine->state['rules'] = ['fog'];
+        $visible = $engine->visibleTo(1); // player 1 holds Western Canada and Pampas
+        $this->assertArrayHasKey('western_canada', $visible);
+        $this->assertArrayHasKey('alaska', $visible);
+        $this->assertArrayHasKey('amazonia', $visible);
+        $this->assertArrayNotHasKey('china', $visible);
+
+        $engine->state['winner'] = 0;
+        $this->assertNull($engine->visibleTo(1), 'the fog lifts when the game ends');
+    }
+
     private function duel(int $attackers, int $defenders): Engine
     {
         $engine = Engine::newGame('Tester', 1);
