@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Game\Map;
 use App\Models\Game;
 use App\Models\User;
 use App\Support\OAuthProviders;
@@ -94,14 +95,47 @@ class ProfileController extends Controller
         return redirect()->route('home')->with('status', 'Your account has been deleted.');
     }
 
+    /** Medal key => [icon, title, how to earn]. */
+    public const MEDALS = [
+        'first' => ['🎖', 'First blood', 'Win a campaign'],
+        'hard' => ['🛡', 'Iron will', 'Win against Hard AI'],
+        'blitz' => ['⚡', 'Blitzkrieg', 'Win within 12 rounds'],
+        'crowd' => ['👑', 'King of the hill', 'Win against 4 opponents'],
+        'capitals' => ['★', 'Capital gains', 'Win a Capitals campaign'],
+        'missions' => ['🗝', 'Mission accomplished', 'Win a Secret missions campaign'],
+        'fog' => ['🌫', 'Through the fog', 'Win a Fog of war campaign'],
+        'friends' => ['🤝', 'Best of friends', 'Win a multiplayer campaign'],
+        'daily' => ['📅', 'Daily champion', 'Win a daily challenge'],
+        'cartographer' => ['🗺', 'Cartographer', 'Play every map and win at least once'],
+    ];
+
+    /** @return list<string> */
+    private static function medalsFor(Game $game, array $state): array
+    {
+        $rules = $state['rules'] ?? [];
+        $rivals = count(array_filter($state['players'] ?? [], fn ($pl) => empty($pl['neutral']))) - 1;
+
+        return array_keys(array_filter([
+            'first' => true,
+            'hard' => ($state['difficulty'] ?? null) === 'hard',
+            'blitz' => ($state['round'] ?? 99) <= 12,
+            'crowd' => $rivals >= 4,
+            'capitals' => in_array('capitals', $rules, true),
+            'missions' => in_array('missions', $rules, true),
+            'fog' => in_array('fog', $rules, true),
+            'friends' => $game->mode === 'multi',
+            'daily' => isset($state['daily']),
+        ]));
+    }
+
     /**
      * Win/loss record across solo and multiplayer campaigns.
      *
-     * @return array{played: int, won: int, lost: int, active: int, maps: array<string, int>}
+     * @return array{played: int, won: int, lost: int, active: int, maps: array<string, int>, medals: array<string, array{string, string, string}>}
      */
     public static function record(User $user): array
     {
-        $record = ['played' => 0, 'won' => 0, 'lost' => 0, 'active' => 0, 'maps' => []];
+        $record = ['played' => 0, 'won' => 0, 'lost' => 0, 'active' => 0, 'maps' => [], 'medals' => []];
         $seats = $user->seats()->pluck('seat', 'game_id');
 
         Game::query()
@@ -118,6 +152,11 @@ class ProfileController extends Controller
 
                 if (($state['winner'] ?? null) !== null) {
                     $state['winner'] === $seat ? $record['won']++ : $record['lost']++;
+                    if ($state['winner'] === $seat) {
+                        foreach (self::medalsFor($game, $state) as $medal) {
+                            $record['medals'][$medal] = true;
+                        }
+                    }
                 } elseif (! ($state['players'][$seat]['alive'] ?? true)) {
                     $record['lost']++;
                 } else {
@@ -126,6 +165,10 @@ class ProfileController extends Controller
             });
 
         arsort($record['maps']);
+        if (count($record['maps']) >= count(Map::available()) && $record['won'] > 0) {
+            $record['medals']['cartographer'] = true;
+        }
+        $record['medals'] = array_intersect_key(self::MEDALS, $record['medals']);
 
         return $record;
     }

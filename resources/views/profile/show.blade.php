@@ -2,6 +2,17 @@
 
 @section('title', 'Your profile · '.config('app.name'))
 
+@push('head')
+<style>
+    .medals { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+    .medal { display: grid; grid-template-columns: 40px 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 10px; border: 1px solid #ffffff14; border-radius: 10px; opacity: .45; filter: grayscale(1); }
+    .medal.earned { opacity: 1; filter: none; border-color: #d3b86e66; background: #d3b86e10; }
+    .medal-icon { grid-row: span 2; font-size: 26px; text-align: center; }
+    .medal b { font-size: 14px; color: #e8dfbf; }
+    .medal .small { font-size: 12px; }
+</style>
+@endpush
+
 @section('content')
 @php $mapNames = collect(App\Game\Map::all())->map->name; @endphp
 <div class="eyebrow">Commander profile</div>
@@ -18,6 +29,18 @@
     <div class="stat"><b>{{ $record['won'] + $record['lost'] ? round($record['won'] / ($record['won'] + $record['lost']) * 100) . '%' : '—' }}</b><span>win rate</span></div>
     <div class="stat"><b>{{ $record['active'] }}</b><span>in progress</span></div>
     <div class="stat"><b style="font-size:20px;padding:6px 0">{{ $record['maps'] ? ($mapNames[array_key_first($record['maps'])] ?? ucfirst(array_key_first($record['maps']))) : '—' }}</b><span>favourite map</span></div>
+</section>
+
+<section class="sheet">
+    <h2>Medals <span class="small">{{ count($record['medals']) }} / {{ count(App\Http\Controllers\ProfileController::MEDALS) }}</span></h2>
+    <div class="medals">
+        @foreach (App\Http\Controllers\ProfileController::MEDALS as $key => [$icon, $title, $how])
+            <div @class(['medal', 'earned' => isset($record['medals'][$key])]) title="{{ $how }}">
+                <span class="medal-icon" aria-hidden="true">{{ $icon }}</span>
+                <b>{{ $title }}</b><span class="small">{{ isset($record['medals'][$key]) ? 'Earned' : $how }}</span>
+            </div>
+        @endforeach
+    </div>
 </section>
 
 <div class="grid2">

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Controllers\ProfileController;
 use App\Models\Game;
 use App\Models\SocialAccount;
 use App\Models\User;
@@ -41,6 +42,18 @@ class ProfileAdminTest extends TestCase
         }
 
         $this->get(route('leaderboard'))->assertOk()->assertSeeInOrder([$ace->name, '2', '1', '67%', $rookie->name, '100%']);
+    }
+
+    public function test_medals_are_earned_from_victories(): void
+    {
+        $user = User::factory()->create();
+        $state = ['map' => 'world', 'winner' => 0, 'round' => 10, 'difficulty' => 'hard', 'rules' => ['fog'],
+            'players' => [['alive' => true], ['alive' => false], ['alive' => false]]];
+        Game::create(['user_id' => $user->id, 'status' => 'won', 'mode' => 'solo', 'state' => $state]);
+
+        $medals = array_keys(ProfileController::record($user)['medals']);
+        $this->assertEqualsCanonicalizing(['first', 'hard', 'blitz', 'fog'], $medals);
+        $this->actingAs($user)->get(route('profile'))->assertSee('Iron will')->assertSee('4 / 10');
     }
 
     public function test_changing_email_requires_verifying_it_again(): void
