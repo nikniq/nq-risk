@@ -222,6 +222,7 @@
                 @default Waiting for the campaign to continue.
             @endswitch
         </p>
+        <p class="small js-only" style="margin:4px 0"><button type="button" class="link-button" id="sound-toggle" aria-pressed="false" style="padding:0">🔇 Sound off</button></p>
         @if ($myTurn)
             <p class="small keys js-only">Keys: @if ($phase === 'attack')<kbd>A</kbd> attack once · <kbd>B</kbd> blitz · <kbd>F</kbd> stop attacking · @elseif ($phase === 'reinforce')<kbd>Enter</kbd> confirm · <kbd>R</kbd> reset · @elseif ($phase === 'occupy')<kbd>Enter</kbd> move in · @endif @if (in_array($phase, ['attack', 'fortify']))<kbd>E</kbd> end turn · @endif<kbd>Esc</kbd> clear selection</p>
         @endif
@@ -659,10 +660,30 @@
         btn.addEventListener('click', () => { const c = !panel.classList.contains('collapsed'); sessionStorage.setItem(key, c ? '1' : '0'); set(c); });
     });
 
+    // ---- Sound (opt-in, remembered): synthesised, no audio files.
+    const sound = (() => {
+        const btn = document.getElementById('sound-toggle');
+        let on = localStorage.getItem('sound') === '1', ctx = null;
+        const render = () => { if (btn) { btn.textContent = on ? '🔊 Sound on' : '🔇 Sound off'; btn.setAttribute('aria-pressed', String(on)); } };
+        const audio = () => (ctx ??= new (window.AudioContext || window.webkitAudioContext)());
+        const tone = (freq, at, len, type = 'sine', gain = .08) => {
+            const a = audio(), o = a.createOscillator(), g = a.createGain(), t = a.currentTime + at;
+            o.type = type; o.frequency.value = freq;
+            g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.0001, t + len);
+            o.connect(g).connect(a.destination); o.start(t); o.stop(t + len);
+        };
+        btn?.addEventListener('click', () => { on = !on; localStorage.setItem('sound', on ? '1' : '0'); render(); if (on) tone(660, 0, .12); });
+        render();
+        return {
+            dice: () => on && [0, .06, .13, .21, .3].forEach((t, i) => tone(180 + i * 37, t, .05, 'square', .05)),
+            turn: () => on && [523, 659, 784].forEach((f, i) => tone(f, i * .12, .25)),
+        };
+    })();
+
     // ---- Roll the dice in, once per new battle (not on plain reloads).
     document.querySelectorAll('.battle-panel').forEach(p => {
         const key = 'roll:{{ $game->id }}';
-        if (sessionStorage.getItem(key) !== p.dataset.roll) p.classList.add('rolling');
+        if (sessionStorage.getItem(key) !== p.dataset.roll) { p.classList.add('rolling'); try { sound.dice(); } catch (e) {} }
         sessionStorage.setItem(key, p.dataset.roll);
     });
 
@@ -698,6 +719,10 @@
     // ---- Multiplayer: make "your turn" hard to miss.
     @if ($multi && $myTurn && $state['winner'] === null)
     document.title = '▶ Your turn · ' + document.title;
+    if (sessionStorage.getItem('turn-chime:{{ $game->id }}') !== '{{ $state['round'] }}') {
+        sessionStorage.setItem('turn-chime:{{ $game->id }}', '{{ $state['round'] }}');
+        try { sound.turn(); } catch (e) {}
+    }
     if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
         new Notification(@json(config('app.name')), { body: 'It is your turn in campaign #{{ $game->id }}.' });
     }
