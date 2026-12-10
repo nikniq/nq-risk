@@ -104,6 +104,8 @@ Hard's edge comes from focusing on the human and only fighting other AIs at good
 
 ## Multiplayer
 
+- **Table talk:** seated players can chat in the game (300 characters per message, 20 messages a minute). Chat polls on its own, and the page won't auto-reload while you're typing.
+
 - **Turn emails:** the player whose turn it is gets an email in slow games (no time limit, or 30 minutes or more), at most once every 10 minutes per game. It's sent after the response, so no queue worker is needed. Players can switch it off on their profile.
 
 From the lobby, **Play with friends** creates a waiting room with an invite link and code (2–5 human seats, optionally plus AI). Friends join with an account or as guests; the host starts once at least two players are in. Only the player whose turn it is can move; AI seats play automatically between human turns.

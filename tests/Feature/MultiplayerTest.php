@@ -88,6 +88,25 @@ class MultiplayerTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    public function test_seated_players_can_chat_and_outsiders_cannot(): void
+    {
+        [$host, $friend, $game] = $this->startedGame();
+
+        $this->actingAs($friend)->postJson("/games/{$game->id}/messages", ['body' => '  Truce   until round 5? <b>yes</b> '])
+            ->assertCreated()
+            ->assertJsonPath('message.body', 'Truce until round 5? <b>yes</b>')
+            ->assertJsonPath('message.seat', 1);
+        $this->actingAs($host)->postJson("/games/{$game->id}/messages", ['body' => 'Deal.'])->assertCreated();
+
+        $all = $this->actingAs($host)->getJson("/games/{$game->id}/messages")->assertOk()->json('messages');
+        $this->assertSame(['Truce until round 5? <b>yes</b>', 'Deal.'], array_column($all, 'body'));
+        $this->assertSame(['Deal.'], array_column($this->getJson("/games/{$game->id}/messages?after={$all[0]['id']}")->json('messages'), 'body'));
+
+        $this->actingAs(User::factory()->create())->postJson("/games/{$game->id}/messages", ['body' => 'hi'])->assertNotFound();
+        $this->actingAs($host)->postJson("/games/{$game->id}/messages", ['body' => str_repeat('x', 301)])->assertUnprocessable();
+        $this->get("/games/{$game->id}")->assertSee('Table talk');
+    }
+
     public function test_only_the_player_whose_turn_it_is_can_move(): void
     {
         [$host, $friend, $game] = $this->startedGame();

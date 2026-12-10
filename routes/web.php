@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AdminController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\EmailVerificationController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\LeaderboardController;
@@ -53,6 +54,9 @@ Route::middleware(EnsureVerifiedWhenSignedIn::class)->group(function () {
     Route::post('/games/{game}/act', [GameController::class, 'act'])->middleware('throttle:120,1')->name('games.act');
     Route::delete('/games/{game}', [GameController::class, 'destroy'])->name('games.destroy');
     Route::get('/games/{game}/version', [GameController::class, 'version'])->middleware('throttle:120,1')->name('games.version');
+
+    Route::get('/games/{game}/messages', [ChatController::class, 'index'])->middleware('throttle:60,1')->name('chat.index');
+    Route::post('/games/{game}/messages', [ChatController::class, 'store'])->middleware('throttle:20,1')->name('chat.store');
 
     Route::post('/multiplayer', [MultiplayerController::class, 'store'])->middleware('throttle:20,1')->name('multi.store');
     Route::get('/join/{code}', [MultiplayerController::class, 'showJoin'])->name('multi.join');

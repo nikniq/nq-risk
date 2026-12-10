@@ -43,6 +43,13 @@
     .replay-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
     .replay-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
     .mission { border-color: #c4b5fd55; }
+    .chat-log { list-style: none; margin: 0 0 10px; padding: 0; max-height: 220px; overflow: auto; font-size: 13px; }
+    .chat-log li { padding: 4px 0; color: #d6d7ce; overflow-wrap: anywhere; }
+    .chat-log li b { margin-right: 4px; }
+    .chat-log li time { color: #838a7e; font-size: 11px; margin-left: 4px; }
+    .chat-form { display: flex; gap: 6px; }
+    .chat-form input { flex: 1; padding: 8px 10px; }
+    .panel .chat-form .button { width: auto; margin: 0; flex: 0 0 auto; }
     .map .node.goal .ring { stroke: #c4b5fd !important; stroke-width: 5; stroke-dasharray: 3 5; }
     .map.goals-off .node.goal .ring { stroke: none !important; }
     .bar { height: 8px; border-radius: 99px; background: #ffffff14; overflow: hidden; }
@@ -435,6 +442,17 @@
             @endif
         </div>
 
+        @if ($multi)
+            <div class="panel chat" id="chat" data-me="{{ $me }}">
+                <h3>Table talk</h3>
+                <ol class="chat-log" id="chat-log" aria-live="polite"><li class="small chat-empty">No messages yet. Say hello, or propose a truce.</li></ol>
+                <form id="chat-form" class="chat-form">
+                    <input name="body" maxlength="300" placeholder="Message the table…" aria-label="Chat message" autocomplete="off" required>
+                    <button class="button btn-sm" type="submit">Send</button>
+                </form>
+            </div>
+        @endif
+
         <div class="panel">
             <h3>Dispatches</h3>
             <ol class="log" reversed>
@@ -667,7 +685,7 @@
 
     // ---- No double submits; keep the scroll position across the reload.
     const scrollKey = 'scroll:{{ $game->id }}';
-    document.querySelectorAll('form').forEach(f => f.addEventListener('submit', e => {
+    document.querySelectorAll('form:not(#chat-form)').forEach(f => f.addEventListener('submit', e => {
         if (e.defaultPrevented) return;
         if (f.dataset.busy) { e.preventDefault(); return; }
         f.dataset.busy = 1;
@@ -690,6 +708,49 @@
         b.onclick = () => Notification.requestPermission().then(() => { b.hidden = true; });
     });
 
+    // ---- Table talk: its own light polling, so typing is never interrupted by a reload.
+    @if ($multi)
+    (() => {
+        const log = document.getElementById('chat-log'), form = document.getElementById('chat-form');
+        if (!log) return;
+        const colors = @json(array_map(fn ($i) => App\Game\Pieces::color($i), array_keys($state['players'])));
+        const url = @json(route('chat.index', $game)), token = @json(csrf_token());
+        let last = 0;
+        const add = m => {
+            if (m.id <= last) return;
+            last = m.id;
+            log.querySelector('.chat-empty')?.remove();
+            const li = document.createElement('li'), who = document.createElement('b'), when = document.createElement('time');
+            who.textContent = m.name + ':';
+            who.style.color = colors[m.seat] || '#f1d991';
+            when.textContent = m.at;
+            li.append(who, document.createTextNode(m.body), when);
+            log.appendChild(li);
+            log.scrollTop = log.scrollHeight;
+        };
+        const poll = async () => {
+            if (document.hidden) return;
+            try {
+                const res = await fetch(`${url}?after=${last}`, { headers: { Accept: 'application/json' } });
+                if (res.ok) (await res.json()).messages.forEach(add);
+            } catch (e) {}
+        };
+        form.addEventListener('submit', async e => {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            const input = form.elements.body, body = input.value.trim();
+            if (!body) return;
+            input.value = '';
+            try {
+                const res = await fetch(url, { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-CSRF-TOKEN': token }, body: JSON.stringify({ body }) });
+                if (res.ok) add((await res.json()).message); else input.value = body;
+            } catch (err) { input.value = body; }
+        });
+        poll();
+        setInterval(poll, 4000);
+    })();
+    @endif
+
     // Refresh when another player (or the AI after them) changes the game.
     @if ($multi && $state['winner'] === null)
     (() => {
@@ -701,7 +762,9 @@
                 const res = await fetch(@json(route('games.version', $game)), { headers: { Accept: 'application/json' } });
                 if (!res.ok) return;
                 const data = await res.json();
-                if (data.version !== version && !myTurn) location.reload();
+                const typing = document.querySelector('#chat-form input')?.value.trim();
+                if (data.version !== version && !myTurn && !typing) location.reload();
+                if (typing) return; // reload once the message is sent
                 version = data.version;
             } catch (e) {}
         }, myTurn ? 10000 : 3000);
