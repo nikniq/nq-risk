@@ -26,6 +26,11 @@
     .quick .button { min-height: 32px; font-size: 13px; margin-top: 6px; }
     .odds { margin: 8px 0 2px; font-size: 14px; color: #d6d7ce; min-height: 20px; }
     .odds b { color: #f1d991; }
+    .die-wrap { display: inline-block; }
+    .die-wrap.lost { opacity: .45; filter: grayscale(.6); }
+    .battle-panel.rolling .die-wrap { animation: tumble .55s cubic-bezier(.2, .9, .3, 1.2) both; animation-delay: calc(var(--i) * 70ms); }
+    @keyframes tumble { 0% { transform: translateY(-14px) rotate(-260deg) scale(.5); opacity: 0; } 100% { transform: none; } }
+    @media (prefers-reduced-motion: reduce) { .battle-panel.rolling .die-wrap, .map .node.battle .ring { animation: none; } }
     .replay-map { width: 100%; height: auto; border-radius: 10px; background: #0b1826; }
     .replay-map .land { fill: #2a3b2e; stroke: #4c6650; stroke-width: 2; }
     .replay-map .land.island { stroke: #2a3b2e; stroke-width: 150; }
@@ -320,10 +325,11 @@
 
         @if ($state['last_roll'])
             @php $r = $state['last_roll']; @endphp
-            <div class="panel">
+            @php $pairs = min(count($r['attack']), count($r['defend'])); @endphp
+            <div class="panel battle-panel" data-roll="{{ $state['seq'] ?? 0 }}-{{ $r['from'] }}-{{ $r['to'] }}">
                 <h3>Last battle: {{ $name($r['from']) }} → {{ $name($r['to']) }}</h3>
-                @foreach ($r['attack'] as $d){!! App\Game\Cards::die($d, '#c0533f') !!}@endforeach <span class="small">vs</span>
-                @foreach ($r['defend'] as $d){!! App\Game\Cards::die($d, '#4f86c6') !!}@endforeach
+                @foreach ($r['attack'] as $i => $d)<span @class(['die-wrap', 'lost' => $i < $pairs && $d <= $r['defend'][$i]]) style="--i: {{ $i }}">{!! App\Game\Cards::die($d, '#c0533f') !!}</span>@endforeach <span class="small">vs</span>
+                @foreach ($r['defend'] as $i => $d)<span @class(['die-wrap', 'lost' => $i < $pairs && $r['attack'][$i] > $d]) style="--i: {{ $i + 3 }}">{!! App\Game\Cards::die($d, '#4f86c6') !!}</span>@endforeach
                 <div class="small">Attacker lost {{ $r['lost_attacker'] }}, defender lost {{ $r['lost_defender'] }}.</div>
             </div>
         @endif
@@ -629,6 +635,13 @@
         const set = c => { panel.classList.toggle('collapsed', c); btn.textContent = c ? 'show' : 'hide'; btn.setAttribute('aria-expanded', String(!c)); };
         set(sessionStorage.getItem(key) === '1');
         btn.addEventListener('click', () => { const c = !panel.classList.contains('collapsed'); sessionStorage.setItem(key, c ? '1' : '0'); set(c); });
+    });
+
+    // ---- Roll the dice in, once per new battle (not on plain reloads).
+    document.querySelectorAll('.battle-panel').forEach(p => {
+        const key = 'roll:{{ $game->id }}';
+        if (sessionStorage.getItem(key) !== p.dataset.roll) p.classList.add('rolling');
+        sessionStorage.setItem(key, p.dataset.roll);
     });
 
     // ---- Keyboard shortcuts: keys map to buttons marked data-key.

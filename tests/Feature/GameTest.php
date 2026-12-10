@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Game\Engine;
 use App\Models\Game;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -219,7 +220,7 @@ class GameTest extends TestCase
 
     public function test_finished_games_have_a_round_by_round_replay(): void
     {
-        $engine = \App\Game\Engine::newGame('Bot', 2, map: 'frontier');
+        $engine = Engine::newGame('Bot', 2, map: 'frontier');
         $engine->state['players'][0]['ai'] = true;
         for ($i = 0; $i < 80 && ! $engine->isOver(); $i++) {
             $engine->runAi(simulate: true);
