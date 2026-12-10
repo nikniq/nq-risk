@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Game\DailyChallenge;
 use App\Game\Engine;
 use App\Models\Game;
 use App\Models\User;
@@ -239,6 +240,27 @@ class GameTest extends TestCase
     {
         $this->get('/how-to-play')->assertOk()->assertSee('Reinforce')->assertSee('Secret missions');
         $this->get('/game')->assertSee(route('how-to-play'));
+    }
+
+    public function test_daily_challenge_deals_everyone_the_same_start_and_ranks_wins(): void
+    {
+        [$one, $two] = User::factory()->count(2)->create();
+        $this->get('/game')->assertSee('Daily challenge');
+
+        $this->actingAs($one)->post('/daily')->assertRedirect();
+        $this->actingAs($two)->post('/daily')->assertRedirect();
+        [$a, $b] = Game::orderBy('id')->get()->all();
+
+        $this->assertSame(now()->toDateString(), $a->state['daily']);
+        $this->assertSame($a->state['owners'], $b->state['owners'], 'same deal for everyone');
+        $this->assertSame($a->state['armies'], $b->state['armies']);
+        $this->assertSame(DailyChallenge::today()->setup()['map'], $a->state['map']);
+
+        foreach ([[$a, 9], [$b, 7]] as [$game, $round]) {
+            $game->update(['status' => 'won', 'state' => ['round' => $round, 'winner' => 0] + $game->state]);
+        }
+        $this->assertSame([[$two->name, 7], [$one->name, 9]], array_map(fn ($l) => [$l['name'], $l['rounds']], DailyChallenge::today()->leaders()));
+        $this->get('/game')->assertSeeInOrder(['Fastest today', $two->name, '7 rounds', $one->name]);
     }
 
     public function test_players_can_choose_a_map(): void

@@ -128,7 +128,7 @@
     $goals = $state['winner'] === null ? array_flip($engine->missionTargets($me)) : [];
 @endphp
 
-<div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif @if ($engine->hasRule('neutral')) · Neutrals @endif @if ($engine->hasRule('missions')) · Missions @endif</div>
+<div class="eyebrow">@isset($state['daily'])Daily challenge {{ $state['daily'] }} · @endisset Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif @if ($engine->hasRule('neutral')) · Neutrals @endif @if ($engine->hasRule('missions')) · Missions @endif</div>
 
 @if ($state['winner'] !== null)
     <div class="{{ $state['winner'] === $me ? 'status' : 'errors' }} turnbar" style="margin: 12px 0">

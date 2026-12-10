@@ -2,6 +2,15 @@
 
 @section('title', 'Campaign lobby · '.config('app.name'))
 
+@push('head')
+<style>
+    .daily { display: grid; grid-template-columns: 1fr 260px; gap: 20px; padding: 22px; margin: 22px 0 8px; border: 1px solid #d3b86e55; border-radius: 14px; background: linear-gradient(120deg, #2b2a1a, #171d19 60%); }
+    .daily-leaders { padding-left: 20px; border-left: 1px solid #ffffff18; }
+    .daily-leaders .region-row { display: flex; justify-content: space-between; font-size: 14px; padding: 3px 0; }
+    @media (max-width: 760px) { .daily { grid-template-columns: 1fr; } .daily-leaders { padding: 14px 0 0; border-left: 0; border-top: 1px solid #ffffff18; } }
+</style>
+@endpush
+
 @section('content')
 <div class="eyebrow">Command center</div>
 <h1>Welcome, {{ auth()->user()?->name ?? 'Commander' }}.</h1>
@@ -12,6 +21,24 @@
 @endguest
 @if (session('status'))<div class="status">{{ session('status') }}</div>@endif
 @if ($errors->any())<div class="errors"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
+
+@php $d = $daily->setup(); $leaders = $daily->leaders(5); @endphp
+<section class="daily" aria-label="Daily challenge">
+    <div>
+        <div class="eyebrow">Daily challenge · {{ \Illuminate\Support\Carbon::parse($daily->date)->format('l j F') }}</div>
+        <h2 style="margin:8px 0 6px">{{ $maps[$d['map']]->name }} · {{ $d['opponents'] }} {{ ucfirst($d['difficulty']) }} opponents{{ $d['rules'] ? ' · '.collect($d['rules'])->map(fn ($r) => ['capitals' => '★ Capitals', 'missions' => '🗝 Missions', 'fog' => 'Fog of war'][$r] ?? $r)->join(' + ') : '' }}</h2>
+        <p class="small" style="margin:0">Everyone gets the same starting position today. Win in as few rounds as you can.@guest <a href="{{ route('register') }}">Sign up</a> to post your time.@endguest</p>
+        <form method="POST" action="{{ route('daily.store') }}" style="margin-top:12px">@csrf <button class="button primary" type="submit">Take today's challenge</button></form>
+    </div>
+    <div class="daily-leaders">
+        <strong>Fastest today</strong>
+        @forelse ($leaders as $i => $l)
+            <div class="region-row"><span>{{ ['🥇', '🥈', '🥉'][$i] ?? ($i + 1).'.' }} {{ $l['name'] }}</span><span class="small">{{ $l['rounds'] }} rounds</span></div>
+        @empty
+            <p class="small" style="margin:6px 0 0">No victories yet. Be the first.</p>
+        @endforelse
+    </div>
+</section>
 
 <section class="board" aria-label="Campaign overview">
     <article class="territory">

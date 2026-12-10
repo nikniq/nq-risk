@@ -49,6 +49,7 @@ Route::middleware('auth')->group(function () {
 // Open to guests; signed-in users must be verified.
 Route::middleware(EnsureVerifiedWhenSignedIn::class)->group(function () {
     Route::get('/game', [GameController::class, 'index'])->name('game');
+    Route::post('/daily', [GameController::class, 'daily'])->middleware('throttle:10,1')->name('daily.store');
     Route::post('/games', [GameController::class, 'store'])->middleware('throttle:20,1')->name('games.store');
     Route::get('/games/{game}', [GameController::class, 'show'])->name('games.show');
     Route::post('/games/{game}/act', [GameController::class, 'act'])->middleware('throttle:120,1')->name('games.act');

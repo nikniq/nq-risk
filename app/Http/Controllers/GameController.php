@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Game\DailyChallenge;
 use App\Game\Engine;
 use App\Game\GameRuleException;
 use App\Game\Map;
@@ -22,6 +23,7 @@ class GameController extends Controller
         return view('game.index', [
             'games' => (new GameAccess($request))->games()->with('players')->latest('updated_at')->limit(20)->get(),
             'maps' => Map::all(),
+            'daily' => DailyChallenge::today(),
         ]);
     }
 
@@ -37,6 +39,20 @@ class GameController extends Controller
 
         $user = $request->user();
         $engine = Engine::newGame($user?->name ?? 'You', (int) $data['opponents'], difficulty: $data['difficulty'] ?? 'normal', map: $data['map'] ?? Map::DEFAULT, rules: $data['rules'] ?? []);
+        $engine->runAi();
+
+        $game = new Game($user
+            ? ['user_id' => $user->id]
+            : ['guest_token' => GuestPlayer::token($request->session())]);
+        $game->syncFrom($engine);
+
+        return redirect()->route('games.show', $game);
+    }
+
+    public function daily(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        $engine = DailyChallenge::today()->start($user?->name ?? 'You');
         $engine->runAi();
 
         $game = new Game($user
