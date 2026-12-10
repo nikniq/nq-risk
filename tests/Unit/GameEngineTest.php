@@ -531,6 +531,7 @@ class GameEngineTest extends TestCase
         $engine->state['rules'] = ['missions'];
         $engine->state['missions'] = [0 => ['type' => 'destroy', 'target' => 1]];
         $this->assertSame([0, 1], $engine->missionProgress(0));
+        $this->assertEqualsCanonicalizing(['western_canada', 'pampas'], $engine->missionTargets(0));
         $engine->state['stats'][1]['out_by'] = 0;
         $engine->state['players'][1]['alive'] = false;
         $this->assertTrue((fn () => $this->missionComplete(0))->call($engine));

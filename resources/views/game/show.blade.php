@@ -43,6 +43,8 @@
     .replay-legend { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
     .replay-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
     .mission { border-color: #c4b5fd55; }
+    .map .node.goal .ring { stroke: #c4b5fd !important; stroke-width: 5; stroke-dasharray: 3 5; }
+    .map.goals-off .node.goal .ring { stroke: none !important; }
     .bar { height: 8px; border-radius: 99px; background: #ffffff14; overflow: hidden; }
     .bar span { display: block; height: 100%; background: #c4b5fd; border-radius: 99px; }
     .map .capital { stroke: #0b1826; stroke-width: 2.5; paint-order: stroke; pointer-events: none; }
@@ -116,6 +118,7 @@
     $visible = $engine->visibleTo($me);
     $seen = fn ($id) => $visible === null || isset($visible[$id]) ? $state['armies'][$id] : null;
     $capitals = $engine->capitals();
+    $goals = $state['winner'] === null ? array_flip($engine->missionTargets($me)) : [];
 @endphp
 
 <div class="eyebrow">Campaign #{{ $game->id }} · {{ $map->name }} · Round {{ $state['round'] }} · {{ ucfirst($engine->difficulty()) }}@if ($engine->hasRule('capitals')) · ★ Capitals @endif @if ($engine->hasRule('fog')) · Fog of war @endif @if ($engine->hasRule('neutral')) · Neutrals @endif @if ($engine->hasRule('missions')) · Missions @endif</div>
@@ -190,7 +193,7 @@
             @foreach ($map->territories as $id => $t)
                 @php $owner = $state['owners'][$id]; @endphp
                 @php $count = $seen($id); $capitalOf = array_search($id, $capitals, true); @endphp
-                <g class="node {{ $count === null ? 'fogged' : '' }} {{ $engine->isNeutral($owner) ? 'neutral' : '' }}" data-id="{{ $id }}" data-owner="{{ $owner }}" data-x="{{ $t['x'] }}" data-y="{{ $t['y'] }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $count ?? 'unknown' }} armies{{ $capitalOf !== false ? ', capital of '.$engine->name($capitalOf) : '' }}">
+                <g class="node {{ $count === null ? 'fogged' : '' }} {{ $engine->isNeutral($owner) ? 'neutral' : '' }} {{ isset($goals[$id]) ? 'goal' : '' }}" data-id="{{ $id }}" data-owner="{{ $owner }}" data-x="{{ $t['x'] }}" data-y="{{ $t['y'] }}" tabindex="0" role="button" aria-label="{{ $t['name'] }}, {{ $engine->name($owner) }}, {{ $count ?? 'unknown' }} armies{{ $capitalOf !== false ? ', capital of '.$engine->name($capitalOf) : '' }}">
                     <title>{{ $t['name'] }} · {{ $map->regions[$t['region']]['name'] }} · {{ $engine->name($owner) }} · {{ $count ?? '?' }} armies{{ $capitalOf !== false ? ' · ★ capital of '.$engine->name($capitalOf) : '' }}</title>
                     <circle class="ring" cx="{{ $t['x'] }}" cy="{{ $t['y'] }}" r="35" fill="none" stroke="{{ $map->regions[$t['region']]['color'] }}" stroke-width="4" />
                     {!! App\Game\Pieces::svg($owner, $t['x'], $t['y'], 26) !!}
@@ -341,6 +344,7 @@
                 <p class="small" style="margin:0 0 8px">{{ $engine->missionText($me) }}</p>
                 <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="{{ $need }}" aria-valuenow="{{ $have }}" aria-label="Mission progress"><span style="width: {{ $need ? round($have / $need * 100) : 0 }}%"></span></div>
                 <p class="small" style="margin:6px 0 0">{{ $have }} / {{ $need }} · Complete it to win at once. Rivals have missions too.</p>
+                @if ($goals)<label class="small js-only" style="display:flex;gap:6px;align-items:center;margin-top:6px;font-weight:500"><input type="checkbox" id="show-goals" checked style="width:auto"> Mark targets on the map (dotted purple rings)</label>@endif
             </div>
         @endif
         @if ($engine->hasRule('missions') && $state['winner'] !== null)
@@ -643,6 +647,8 @@
         if (sessionStorage.getItem(key) !== p.dataset.roll) p.classList.add('rolling');
         sessionStorage.setItem(key, p.dataset.roll);
     });
+
+    document.getElementById('show-goals')?.addEventListener('change', e => document.getElementById('map').classList.toggle('goals-off', !e.target.checked));
 
     // ---- Keyboard shortcuts: keys map to buttons marked data-key.
     document.addEventListener('keydown', e => {

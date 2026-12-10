@@ -202,6 +202,18 @@ class Engine
         };
     }
 
+    /** Territories the mission points at, for highlighting on the board. */
+    public function missionTargets(int $seat): array
+    {
+        $m = $this->mission($seat);
+
+        return match ($m['type'] ?? null) {
+            'regions' => $this->missionTerritories($m),
+            'destroy' => $this->state['players'][$m['target']]['alive'] ? $this->territoriesOf($m['target']) : [],
+            default => [],
+        };
+    }
+
     private function missionTerritories(array $m): array
     {
         return array_merge(...array_map(fn ($r) => $this->map->regionTerritories($r), $m['regions']));
