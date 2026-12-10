@@ -71,7 +71,14 @@
         .game > * { min-width: 0; }
         .map-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border-radius: 14px; }
         .map { min-width: 960px; }
+        /* Keep the move controls on screen while the map is in view. */
+        .turn-panel { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 20; max-height: 46vh; overflow: auto; margin: 0; box-shadow: 0 -10px 40px #000c; background: #171d19; border-color: #d3b86e66; }
+        .turn-panel.collapsed > :not(h3) { display: none; }
+        .turn-panel h3 { display: flex; justify-content: space-between; }
+        body:has(.turn-panel) main { padding-bottom: 48vh; }
+        body:has(.turn-panel.collapsed) main { padding-bottom: 90px; }
     }
+    @media (min-width: 901px) { .collapse-toggle { display: none !important; } }
 </style>
 @endpush
 
@@ -202,8 +209,8 @@
         @endif
 
         @if ($myTurn)
-            <div class="panel">
-                <h3>Your turn · {{ ucfirst($phase) }}</h3>
+            <div class="panel turn-panel" id="turn-panel">
+                <h3>Your turn · {{ ucfirst($phase) }} <button type="button" class="link-button js-only collapse-toggle" aria-expanded="true" aria-controls="turn-panel">hide</button></h3>
 
                 @if ($phase === 'reinforce')
                     @php $bd = $engine->reinforcementBreakdown($me); @endphp
@@ -563,6 +570,14 @@
         };
         tick();
         setInterval(tick, 1000);
+    });
+
+    // ---- Mobile: the floating action panel can be tucked away (remembered per game).
+    document.querySelectorAll('.collapse-toggle').forEach(btn => {
+        const panel = btn.closest('.turn-panel'), key = 'collapsed:{{ $game->id }}';
+        const set = c => { panel.classList.toggle('collapsed', c); btn.textContent = c ? 'show' : 'hide'; btn.setAttribute('aria-expanded', String(!c)); };
+        set(sessionStorage.getItem(key) === '1');
+        btn.addEventListener('click', () => { const c = !panel.classList.contains('collapsed'); sessionStorage.setItem(key, c ? '1' : '0'); set(c); });
     });
 
     // ---- Keyboard shortcuts: keys map to buttons marked data-key.

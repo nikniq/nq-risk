@@ -66,7 +66,7 @@
         .tabs a.on { border-color: #d3b86e; color: #f1d991; }
         .pager { display: flex; gap: 12px; margin-top: 14px; }
         footer { padding: 20px 0 34px; border-top: 1px solid #ffffff18; color: #838a7e; font-size: 13px; }
-        @media (max-width: 650px) { .shell { width: min(100% - 28px, 1120px); } main { padding-top: 38px; } .card { padding: 24px; } .board { grid-template-columns: 1fr; } }
+        @media (max-width: 650px) { header { gap: 12px; } .nav { gap: 8px 14px; flex-wrap: wrap; justify-content: flex-end; } .nav .button { min-height: 38px; padding: 0 12px; } .brand span:last-child { display: none; } .shell { width: min(100% - 28px, 1120px); } main { padding-top: 38px; } .card { padding: 24px; } .board { grid-template-columns: 1fr; } }
     </style>
     @stack('head')
 </head>
