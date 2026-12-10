@@ -28,6 +28,7 @@
             <div class="field"><label for="name">Commander name</label><input id="name" name="name" value="{{ old('name', $user->name) }}" maxlength="60" required></div>
             <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" value="{{ old('email', $user->email) }}" required>
                 <span class="small">Changing it means verifying the new address.</span></div>
+            <label class="small" style="display:flex;gap:8px;align-items:center;font-weight:500;margin-bottom:16px"><input type="checkbox" name="notify_turns" value="1" style="width:auto" @checked(old('notify_turns', $user->notify_turns))> Email me when it's my turn in a multiplayer campaign</label>
             <button class="button primary" type="submit">Save details</button>
         </form>
     </section>

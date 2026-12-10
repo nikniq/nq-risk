@@ -4,11 +4,13 @@ namespace App\Models;
 
 use App\Game\Engine;
 use App\Game\Map;
+use App\Notifications\YourTurn;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class Game extends Model
@@ -72,6 +74,7 @@ class Game extends Model
 
     public function syncFrom(Engine $engine): void
     {
+        $before = $this->state;
         $winner = $engine->state['winner'];
         $this->state = $engine->state;
         $this->status = match (true) {
@@ -81,6 +84,38 @@ class Game extends Model
             default => $winner === 0 ? 'won' : 'lost',
         };
         $this->touchVersion();
+        $this->notifyTurn($before);
+    }
+
+    /**
+     * Email the player whose turn it now is, in slow multiplayer games only
+     * (no limit, or 30+ minutes), at most once per game every 10 minutes.
+     * Sent after the response, so no queue worker is needed.
+     */
+    private function notifyTurn(?array $before): void
+    {
+        $state = $this->state;
+        $limit = (int) ($this->settings['turn_minutes'] ?? 0);
+        if (! $this->isMultiplayer() || $state['winner'] !== null || ($limit > 0 && $limit < 30)) {
+            return;
+        }
+        $seat = $state['turn'];
+        if ($before !== null && ($before['turn'] ?? null) === $seat && ($before['round'] ?? null) === $state['round']) {
+            return;
+        }
+        if ($state['players'][$seat]['ai'] ?? true) {
+            return;
+        }
+
+        $user = $this->players()->where('seat', $seat)->first()?->user;
+        if (! $user || ! $user->notify_turns || ! $user->hasVerifiedEmail() || $user->isSuspended()
+            || ! Cache::add("turn-mail:{$this->id}:{$user->id}", true, now()->addMinutes(10))) {
+            return;
+        }
+
+        $mover = $before !== null ? ($before['players'][$before['turn']]['name'] ?? 'Your rival') : 'The host';
+        $game = $this;
+        dispatch(fn () => $user->notify(new YourTurn($game, $mover)))->afterResponse();
     }
 
     /** Bump the version that waiting browsers poll for, and save. */

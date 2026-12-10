@@ -36,6 +36,7 @@ class ProfileController extends Controller
         ]);
 
         $user->fill($data);
+        $user->notify_turns = $request->boolean('notify_turns');
         $emailChanged = $user->isDirty('email');
         if ($emailChanged) {
             $user->email_verified_at = null;

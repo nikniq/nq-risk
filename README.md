@@ -103,6 +103,8 @@ Hard's edge comes from focusing on the human and only fighting other AIs at good
 
 ## Multiplayer
 
+- **Turn emails:** the player whose turn it is gets an email in slow games (no time limit, or 30 minutes or more), at most once every 10 minutes per game. It's sent after the response, so no queue worker is needed. Players can switch it off on their profile.
+
 From the lobby, **Play with friends** creates a waiting room with an invite link and code (2–5 human seats, optionally plus AI). Friends join with an account or as guests; the host starts once at least two players are in. Only the player whose turn it is can move; AI seats play automatically between human turns.
 
 Open boards poll `GET /games/{id}/version` every few seconds and reload when another player moves, so no websocket server is needed. If someone disappears, the host can hand their seat to the AI; a player who leaves mid-game is replaced by the AI too.

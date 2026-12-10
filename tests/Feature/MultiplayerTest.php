@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Game;
 use App\Models\User;
+use App\Notifications\YourTurn;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class MultiplayerTest extends TestCase
@@ -54,6 +56,36 @@ class MultiplayerTest extends TestCase
 
         $this->actingAs($friend)->get("/games/{$game->id}")->assertOk()->assertSee('Waiting for')->assertSee('(you)');
         $this->actingAs($host)->get("/games/{$game->id}")->assertOk()->assertSee('Your turn');
+    }
+
+    public function test_the_next_player_is_emailed_when_their_turn_comes(): void
+    {
+        Notification::fake();
+        [$host, $friend, $game] = $this->startedGame();
+        Notification::assertSentTo($host, YourTurn::class); // the game starts on the host's turn
+
+        $hostLand = array_search(0, $game->state['owners'], true);
+        $this->actingAs($host)->post("/games/{$game->id}/act", ['action' => 'place', 'territory' => $hostLand, 'count' => $game->state['reserve']]);
+        Notification::assertNotSentTo($friend, YourTurn::class);
+        $this->post("/games/{$game->id}/act", ['action' => 'end_turn'])->assertSessionHasNoErrors();
+
+        Notification::assertSentTo($friend, YourTurn::class, fn (YourTurn $n) => $n->mover === $host->name);
+    }
+
+    public function test_turn_emails_respect_the_opt_out_and_fast_time_limits(): void
+    {
+        Notification::fake();
+        [$host, $friend] = User::factory()->count(2)->create();
+        $host->forceFill(['notify_turns' => false])->save();
+        $game = $this->createGame($host);
+        $this->actingAs($friend)->post("/join/{$game->invite_code}");
+        $this->actingAs($host)->post("/games/{$game->id}/start");
+        Notification::assertNothingSent();
+
+        $fast = $this->createGame($friend, ['turn_minutes' => 5]);
+        $this->actingAs($host)->post("/join/{$fast->invite_code}");
+        $this->actingAs($friend)->post("/games/{$fast->id}/start");
+        Notification::assertNothingSent();
     }
 
     public function test_only_the_player_whose_turn_it_is_can_move(): void
